@@ -1,0 +1,16 @@
+# Godot 4 import cache, editor state and export credentials
+.godot/
+
+# Exported builds and temporary files
+builds/
+*.tmp
+*.log
+
+# Local backups, release archives and large development tools
+backups/
+release/
+libresprite-*.zip
+
+# Runtime-generated player files in the development checkout
+keybindings.cfg
+config/config_errors.txt

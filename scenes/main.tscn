@@ -1,0 +1,488 @@
+[gd_scene load_steps=41 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/sprites/player_f35.png" id="1_body"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player_f35_exhaust.png" id="2_exhaust"]
+[ext_resource type="Script" path="res://scripts/battle_frame.gd" id="3_frame"]
+[ext_resource type="Script" path="res://scripts/radar.gd" id="4_radar"]
+[ext_resource type="Script" path="res://scripts/minimap.gd" id="5_minimap"]
+[ext_resource type="Script" path="res://scripts/radar_range_indicator.gd" id="6_radar_indicator"]
+[ext_resource type="Script" path="res://scripts/world_features.gd" id="7_world_features"]
+[ext_resource type="Script" path="res://scripts/player_visual.gd" id="8_player_visual"]
+[ext_resource type="Script" path="res://scripts/flight_controller.gd" id="9_flight_controller"]
+[ext_resource type="Script" path="res://scripts/flight_readout.gd" id="10_flight_readout"]
+[ext_resource type="Script" path="res://scripts/g_load_readout.gd" id="11_g_load_readout"]
+[ext_resource type="Script" path="res://scripts/enemy_fighter.gd" id="12_enemy_fighter"]
+[ext_resource type="Script" path="res://scripts/target_tracker.gd" id="13_target_tracker"]
+[ext_resource type="Script" path="res://scripts/missile_manager.gd" id="14_missile_manager"]
+[ext_resource type="Script" path="res://scripts/lock_hud.gd" id="15_lock_hud"]
+[ext_resource type="Script" path="res://scripts/stall_warning.gd" id="16_stall_warning"]
+[ext_resource type="Script" path="res://scripts/particle_field.gd" id="17_particle_field"]
+[ext_resource type="Script" path="res://scripts/ui_shake.gd" id="18_ui_shake"]
+[ext_resource type="Script" path="res://scripts/pause_menu.gd" id="19_pause_menu"]
+[ext_resource type="Script" path="res://scripts/rwr_hud.gd" id="20_rwr_hud"]
+[ext_resource type="Script" path="res://scripts/enemy_missile_manager.gd" id="21_enemy_missile_manager"]
+[ext_resource type="Script" path="res://scripts/enemy_missile_readout.gd" id="22_enemy_missile_readout"]
+[ext_resource type="Script" path="res://scripts/aircraft_destruction_field.gd" id="23_destruction_field"]
+[ext_resource type="Script" path="res://scripts/destroyed_target_notice.gd" id="24_destroyed_notice"]
+[ext_resource type="Script" path="res://scripts/battle_feedback.gd" id="25_battle_feedback"]
+[ext_resource type="Script" path="res://scripts/weapon_selection.gd" id="26_weapon_selection"]
+[ext_resource type="Script" path="res://scripts/cannon_manager.gd" id="27_cannon_manager"]
+[ext_resource type="Script" path="res://scripts/battle_audio.gd" id="28_battle_audio"]
+[ext_resource type="Script" path="res://scripts/cannon_reticle_hud.gd" id="29_cannon_reticle_hud"]
+[ext_resource type="Script" path="res://scripts/weapon_switch_notice.gd" id="30_weapon_switch_notice"]
+[ext_resource type="Script" path="res://scripts/ui_audio.gd" id="31_ui_audio"]
+[ext_resource type="Script" path="res://scripts/boundary_warning_hud.gd" id="32_boundary_warning_hud"]
+[ext_resource type="Script" path="res://scripts/death_menu.gd" id="33_death_menu"]
+[ext_resource type="Script" path="res://scripts/chaff_field.gd" id="34_chaff_field"]
+[ext_resource type="Script" path="res://scripts/flight_wind_audio.gd" id="35_flight_wind_audio"]
+[ext_resource type="Script" path="res://scripts/hitch_monitor.gd" id="36_hitch_monitor"]
+[ext_resource type="Script" path="res://scripts/enemy_cannon_manager.gd" id="37_enemy_cannon"]
+[ext_resource type="Script" path="res://scripts/enemy_ai_debug_hud.gd" id="38_ai_debug"]
+[ext_resource type="Script" path="res://scripts/match_controller.gd" id="39_match_controller"]
+[ext_resource type="Script" path="res://scripts/touch_controls.gd" id="40_touch_controls"]
+
+[node name="Main" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("39_match_controller")
+
+[node name="StatusReserved" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_right = 0.2
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
+
+[node name="BattleView" type="SubViewportContainer" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = -32.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+stretch = true
+
+[node name="BattleViewport" type="SubViewport" parent="BattleView"]
+handle_input_locally = false
+size = Vector2i(1984, 1376)
+render_target_update_mode = 4
+
+[node name="World" type="Node2D" parent="BattleView/BattleViewport"]
+
+[node name="WorldFeatures" type="Node2D" parent="BattleView/BattleViewport/World"]
+z_index = -1
+script = ExtResource("7_world_features")
+
+[node name="ChaffField" type="Node2D" parent="BattleView/BattleViewport/World"]
+script = ExtResource("34_chaff_field")
+player_path = NodePath("../PlayerFighter")
+enemy_path = NodePath("../EnemyFighter")
+
+[node name="ParticleField" type="Node2D" parent="BattleView/BattleViewport/World"]
+z_index = -2
+script = ExtResource("17_particle_field")
+
+[node name="AircraftDestructionField" type="Node2D" parent="BattleView/BattleViewport/World"]
+z_index = -2
+script = ExtResource("23_destruction_field")
+
+[node name="PlayerFighter" type="Node2D" parent="BattleView/BattleViewport/World"]
+z_index = 1
+position = Vector2(800, 9200)
+rotation = 0.7853982
+script = ExtResource("9_flight_controller")
+particle_field_path = NodePath("../ParticleField")
+throttle_percent = 90.0
+speed_kmh = 700.0
+missile_count = 6
+debug_loadout_hotkeys = false
+
+[node name="Camera2D" type="Camera2D" parent="BattleView/BattleViewport/World/PlayerFighter"]
+zoom = Vector2(3.306666667, 3.306666667)
+ignore_rotation = true
+
+[node name="Radar" type="Node2D" parent="BattleView/BattleViewport/World/PlayerFighter"]
+script = ExtResource("4_radar")
+
+[node name="Visual" type="Node2D" parent="BattleView/BattleViewport/World/PlayerFighter"]
+script = ExtResource("8_player_visual")
+camera_path = NodePath("../Camera2D")
+
+[node name="ExhaustFlame" type="Sprite2D" parent="BattleView/BattleViewport/World/PlayerFighter/Visual"]
+texture_filter = 1
+position = Vector2(0, 37.5)
+texture = ExtResource("2_exhaust")
+hframes = 5
+frame = 2
+
+[node name="Body" type="Sprite2D" parent="BattleView/BattleViewport/World/PlayerFighter/Visual"]
+texture_filter = 1
+texture = ExtResource("1_body")
+
+[node name="EnemyFighter" type="Node2D" parent="BattleView/BattleViewport/World"]
+z_index = 1
+position = Vector2(9200, 800)
+rotation = 3.9269908
+script = ExtResource("12_enemy_fighter")
+player_path = NodePath("../PlayerFighter")
+throttle_percent = 90.0
+speed_kmh = 700.0
+missile_count = 6
+ai_enabled = true
+
+[node name="Visual" type="Node2D" parent="BattleView/BattleViewport/World/EnemyFighter"]
+script = ExtResource("8_player_visual")
+camera_path = NodePath("../../PlayerFighter/Camera2D")
+
+[node name="ExhaustFlame" type="Sprite2D" parent="BattleView/BattleViewport/World/EnemyFighter/Visual"]
+texture_filter = 1
+position = Vector2(0, 37.5)
+texture = ExtResource("2_exhaust")
+hframes = 5
+frame = 0
+
+[node name="Body" type="Sprite2D" parent="BattleView/BattleViewport/World/EnemyFighter/Visual"]
+texture_filter = 1
+texture = ExtResource("1_body")
+
+[node name="Radar" type="Node2D" parent="BattleView/BattleViewport/World/EnemyFighter"]
+script = ExtResource("4_radar")
+
+[node name="TargetTracker" type="Node" parent="BattleView/BattleViewport/World"]
+script = ExtResource("13_target_tracker")
+player_path = NodePath("../PlayerFighter")
+enemy_path = NodePath("../EnemyFighter")
+
+[node name="MissileManager" type="Node2D" parent="BattleView/BattleViewport/World"]
+script = ExtResource("14_missile_manager")
+player_path = NodePath("../PlayerFighter")
+tracker_path = NodePath("../TargetTracker")
+enemy_path = NodePath("../EnemyFighter")
+particle_field_path = NodePath("../ParticleField")
+weapon_state_path = NodePath("../WeaponSelection")
+chaff_field_path = NodePath("../ChaffField")
+
+[node name="EnemyMissileManager" type="Node2D" parent="BattleView/BattleViewport/World"]
+script = ExtResource("21_enemy_missile_manager")
+enemy_path = NodePath("../EnemyFighter")
+player_path = NodePath("../PlayerFighter")
+particle_field_path = NodePath("../ParticleField")
+chaff_field_path = NodePath("../ChaffField")
+
+[node name="CannonManager" type="Node2D" parent="BattleView/BattleViewport/World"]
+script = ExtResource("27_cannon_manager")
+player_path = NodePath("../PlayerFighter")
+enemy_path = NodePath("../EnemyFighter")
+weapon_state_path = NodePath("../WeaponSelection")
+
+[node name="EnemyCannonManager" type="Node2D" parent="BattleView/BattleViewport/World"]
+script = ExtResource("37_enemy_cannon")
+enemy_path = NodePath("../EnemyFighter")
+player_path = NodePath("../PlayerFighter")
+
+[node name="WeaponSelection" type="Node" parent="BattleView/BattleViewport/World"]
+script = ExtResource("26_weapon_selection")
+
+[node name="RadarRangeIndicator" type="Control" parent="."]
+clip_contents = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = -32.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("6_radar_indicator")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+
+[node name="BattleFrame" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = -32.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_frame")
+
+[node name="Minimap" type="Control" parent="."]
+clip_contents = true
+layout_mode = 0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = 480.0
+offset_bottom = 480.0
+mouse_filter = 2
+script = ExtResource("5_minimap")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+tracker_path = NodePath("../BattleView/BattleViewport/World/TargetTracker")
+missile_manager_path = NodePath("../BattleView/BattleViewport/World/MissileManager")
+
+[node name="FlightReadout" type="Control" parent="."]
+layout_mode = 0
+offset_left = 32.0
+offset_top = 524.0
+offset_right = 480.0
+offset_bottom = 760.0
+mouse_filter = 2
+script = ExtResource("10_flight_readout")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+weapon_state_path = NodePath("../BattleView/BattleViewport/World/WeaponSelection")
+cannon_manager_path = NodePath("../BattleView/BattleViewport/World/CannonManager")
+chaff_field_path = NodePath("../BattleView/BattleViewport/World/ChaffField")
+
+[node name="EnemyMissileReadout" type="Control" parent="."]
+layout_mode = 0
+offset_left = 32.0
+offset_top = 800.0
+offset_right = 480.0
+offset_bottom = 1040.0
+mouse_filter = 2
+script = ExtResource("22_enemy_missile_readout")
+manager_path = NodePath("../BattleView/BattleViewport/World/EnemyMissileManager")
+
+[node name="RwrHud" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = -32.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("20_rwr_hud")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+enemy_path = NodePath("../BattleView/BattleViewport/World/EnemyFighter")
+missile_manager_path = NodePath("../BattleView/BattleViewport/World/EnemyMissileManager")
+
+[node name="CannonReticleHud" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = -32.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("29_cannon_reticle_hud")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+weapon_state_path = NodePath("../BattleView/BattleViewport/World/WeaponSelection")
+cannon_manager_path = NodePath("../BattleView/BattleViewport/World/CannonManager")
+
+[node name="LockHud" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = -32.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("15_lock_hud")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+tracker_path = NodePath("../BattleView/BattleViewport/World/TargetTracker")
+
+[node name="GLoadReadout" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = -32.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("11_g_load_readout")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+
+[node name="StallWarning" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = -32.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("16_stall_warning")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+
+[node name="BoundaryWarningHud" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = -32.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("32_boundary_warning_hud")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+
+[node name="DestroyedTargetNotice" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = -32.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("24_destroyed_notice")
+
+[node name="WeaponSwitchNotice" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = -32.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("30_weapon_switch_notice")
+weapon_state_path = NodePath("../BattleView/BattleViewport/World/WeaponSelection")
+
+[node name="UiShake" type="Node" parent="."]
+script = ExtResource("18_ui_shake")
+minimap_path = NodePath("../Minimap")
+battle_frame_path = NodePath("../BattleFrame")
+flight_readout_path = NodePath("../FlightReadout")
+enemy_missile_readout_path = NodePath("../EnemyMissileReadout")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+missile_manager_path = NodePath("../BattleView/BattleViewport/World/MissileManager")
+
+[node name="BattleFeedback" type="Node" parent="."]
+script = ExtResource("25_battle_feedback")
+enemy_path = NodePath("../BattleView/BattleViewport/World/EnemyFighter")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+destruction_field_path = NodePath("../BattleView/BattleViewport/World/AircraftDestructionField")
+ui_shake_path = NodePath("../UiShake")
+destroyed_notice_path = NodePath("../DestroyedTargetNotice")
+
+[node name="BattleAudio" type="Node" parent="."]
+script = ExtResource("28_battle_audio")
+cannon_manager_path = NodePath("../BattleView/BattleViewport/World/CannonManager")
+enemy_path = NodePath("../BattleView/BattleViewport/World/EnemyFighter")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+missile_manager_path = NodePath("../BattleView/BattleViewport/World/MissileManager")
+enemy_missile_manager_path = NodePath("../BattleView/BattleViewport/World/EnemyMissileManager")
+chaff_field_path = NodePath("../BattleView/BattleViewport/World/ChaffField")
+rwr_hud_path = NodePath("../RwrHud")
+
+[node name="FlightWindAudio" type="Node" parent="."]
+script = ExtResource("35_flight_wind_audio")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+
+[node name="HitchMonitor" type="Node" parent="."]
+script = ExtResource("36_hitch_monitor")
+
+[node name="AIDebugHud" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("38_ai_debug")
+enemy_path = NodePath("../BattleView/BattleViewport/World/EnemyFighter")
+
+[node name="UiAudio" type="Node" parent="."]
+script = ExtResource("31_ui_audio")
+weapon_selection_path = NodePath("../BattleView/BattleViewport/World/WeaponSelection")
+cannon_manager_path = NodePath("../BattleView/BattleViewport/World/CannonManager")
+pause_menu_path = NodePath("../PauseMenu")
+death_menu_path = NodePath("../DeathMenu")
+
+[node name="TouchControls" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+process_mode = 3
+mouse_filter = 2
+script = ExtResource("40_touch_controls")
+
+[node name="PauseMenu" type="Control" parent="."]
+process_mode = 3
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("19_pause_menu")
+ui_shake_path = NodePath("../UiShake")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")
+
+[node name="DeathMenu" type="Control" parent="."]
+process_mode = 3
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("33_death_menu")
+player_path = NodePath("../BattleView/BattleViewport/World/PlayerFighter")

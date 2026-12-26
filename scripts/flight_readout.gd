@@ -1,0 +1,155 @@
+extends Control
+
+## Minimal four-colour debug readout for flight testing. It reads the live
+## FlightController properties and draws its own crisp 5x5 pixel font.
+
+@export var player_path: NodePath
+@export var weapon_state_path: NodePath
+@export var cannon_manager_path: NodePath
+@export var chaff_field_path: NodePath
+@export var pixel_scale: float = 5.0
+
+var _player: Node
+var _weapon_state: Node
+var _cannon_manager: Node
+var _chaff_field: Node
+
+# 5x5 white-pixel glyphs; only the characters needed by the readout.
+const GLYPHS := {
+	"0": ["01110", "10001", "10001", "10001", "01110"],
+	"1": ["00100", "01100", "00100", "00100", "01110"],
+	"2": ["01110", "10001", "00010", "00100", "11111"],
+	"3": ["11110", "00001", "01110", "00001", "11110"],
+	"4": ["10010", "10010", "11111", "00010", "00010"],
+	"5": ["11111", "10000", "11110", "00001", "11110"],
+	"6": ["01110", "10000", "11110", "10001", "01110"],
+	"7": ["11111", "00001", "00010", "00100", "01000"],
+	"8": ["01110", "10001", "01110", "10001", "01110"],
+	"9": ["01110", "10001", "01111", "00001", "01110"],
+	"A": ["01110", "10001", "11111", "10001", "10001"],
+	"B": ["11110", "10001", "11110", "10001", "11110"],
+	"C": ["01110", "10001", "10000", "10001", "01110"],
+	"D": ["11110", "10001", "10001", "10001", "11110"],
+	"F": ["11111", "10000", "11110", "10000", "10000"],
+	"G": ["01110", "10000", "10111", "10001", "01110"],
+	"H": ["10001", "10001", "11111", "10001", "10001"],
+	"K": ["10001", "10010", "11100", "10010", "10001"],
+	"L": ["10000", "10000", "10000", "10000", "11111"],
+	"M": ["10001", "11011", "10101", "10001", "10001"],
+	"N": ["10001", "11001", "10101", "10011", "10001"],
+	"O": ["01110", "10001", "10001", "10001", "01110"],
+	"P": ["11110", "10001", "11110", "10000", "10000"],
+	"R": ["11110", "10001", "11110", "10010", "10001"],
+	"S": ["01111", "10000", "01110", "00001", "11110"],
+	"T": ["11111", "00100", "00100", "00100", "00100"],
+	"U": ["10001", "10001", "10001", "10001", "01110"],
+	">": ["10000", "01000", "00100", "01000", "10000"],
+	".": ["00000", "00000", "00000", "00110", "00110"],
+	"s": ["01111", "10000", "01110", "00001", "11110"],
+	"/": ["00001", "00010", "00100", "01000", "10000"],
+}
+
+
+func _ready() -> void:
+	_player = get_node_or_null(player_path)
+	_weapon_state = get_node_or_null(weapon_state_path)
+	_cannon_manager = get_node_or_null(cannon_manager_path)
+	_chaff_field = get_node_or_null(chaff_field_path)
+
+
+func _process(_delta: float) -> void:
+	queue_redraw()
+
+
+func _draw() -> void:
+	if _player == null:
+		return
+	var speed := roundi(float(_player.get("speed_kmh")))
+	var throttle := roundi(float(_player.get("throttle_percent")))
+	var afterburner := bool(_player.get("afterburner"))
+	var missile := int(_player.get("missile_count"))
+	var max_missile := int(_player.get("max_missile_count"))
+	# Numeric fields keep their previous widths (SPD 4 digits, THR 3 digits) but
+	# unused leading places are blank instead of showing zeroes. Nothing after
+	# the field therefore shifts when the value gains a digit.
+	# At full afterburner the white THR label stays, and only the numeric field
+	# is replaced by a red "AB".
+	var speed_line := "SPD %s KM/H" % _pad_with_blanks(speed, 4)
+	var lines: Array = []
+	lines.append(speed_line)
+	if afterburner:
+		# THR and its value sit one column further right than the previous
+		# layout: AB starts at column 6, aligned with the speed tens/units.
+		lines.append([["THR   ", GamePalette.WHITE], ["AB", GamePalette.DARK_RED]])
+	else:
+		lines.append("THR  %s" % _pad_with_blanks(throttle, 3))
+	var y := 0.0
+	for line in lines:
+		# SPD/THR labels start one cell in, aligning with MSL/GUN labels after
+		# the weapon-selection marker column.
+		var label_x := 6.0 * pixel_scale
+		if line is Array:
+			# Mixed-colour line: draw each span while preserving fixed columns.
+			var x := label_x
+			for span in line:
+				_draw_text(span[0], Vector2(x, y), span[1])
+				x += span[0].length() * 6.0 * pixel_scale
+		else:
+			_draw_text(line, Vector2(label_x, y), GamePalette.WHITE)
+		y += 8.0 * pixel_scale
+	# The arrow marks the selected weapon. GUN keeps its label during reload:
+	# it displays the remaining seconds and blinks on/off every 0.25 s. There is
+	# deliberately no TEMP column in this left status readout.
+	var missile_selected := _weapon_state == null or not is_instance_valid(_weapon_state) or bool(_weapon_state.call("is_missile_selected"))
+	var cannon_selected := _weapon_state != null and is_instance_valid(_weapon_state) and bool(_weapon_state.call("is_cannon_selected"))
+	var gun_text := "GUN  0"
+	var gun_blink_visible := true
+	if _cannon_manager != null and is_instance_valid(_cannon_manager):
+		var state: Dictionary = _cannon_manager.call("get_cannon_state")
+		if bool(state.get("reloading", false)):
+			var remaining := float(state.get("reload_remaining", 0.0))
+			# Two spaces after GUN put the value in column 6, the same column as
+			# the missile count above (after the marker column in column 0).
+			gun_text = "GUN  %.1fs" % remaining
+			gun_blink_visible = int(floor(remaining / 0.25)) % 2 == 0
+		else:
+			gun_text = "GUN  %d" % int(state.get("ammo", 0))
+	_draw_weapon_row(y, missile_selected, "MSL  %d/%d" % [missile, max_missile], true)
+	y += 8.0 * pixel_scale
+	_draw_weapon_row(y, cannon_selected, gun_text, gun_blink_visible)
+	y += 8.0 * pixel_scale
+	# Chaff: remaining count only (no "/max"), aligned with the other values.
+	_draw_text(get_chaff_text(), Vector2(6.0 * pixel_scale, y), GamePalette.WHITE)
+
+
+func get_chaff_text() -> String:
+	var remaining := 0
+	if _chaff_field != null and is_instance_valid(_chaff_field):
+		remaining = int(_chaff_field.call("get_remaining_charges", "player"))
+	return "CHF   %d" % remaining
+
+
+func _draw_weapon_row(y: float, selected: bool, text: String, show_text: bool) -> void:
+	if selected:
+		_draw_text(">", Vector2(0.0, y), GamePalette.WHITE)
+	if show_text:
+		_draw_text(text, Vector2(6.0 * pixel_scale, y), GamePalette.WHITE)
+
+
+func _pad_with_blanks(value: int, width: int) -> String:
+	var digits := str(maxi(value, 0))
+	if digits.length() >= width:
+		return digits
+	return " ".repeat(width - digits.length()) + digits
+
+
+func _draw_text(text: String, origin: Vector2, color: Color) -> void:
+	var cursor_x := origin.x
+	for i in range(text.length()):
+		var glyph: Array = GLYPHS.get(text[i], [])
+		for row in range(glyph.size()):
+			var bits: String = glyph[row]
+			for col in range(bits.length()):
+				if bits[col] == "1":
+					draw_rect(Rect2(cursor_x + col * pixel_scale, origin.y + row * pixel_scale, pixel_scale, pixel_scale), color)
+		cursor_x += 6.0 * pixel_scale

@@ -1,0 +1,400 @@
+extends Control
+
+## On-screen floating controls for Touch Mode (Settings → TOUCH MODE).
+## Multi-touch router:
+##   * one finger can hold a steering touch in the battle area (target heading);
+##   * every other finger can independently press the floating buttons;
+##   * touch indices are tracked per finger, so holding FIRE while steering or
+##     holding THROTTLE + with another finger works simultaneously.
+## Layout is anchored to the BattleView rectangle (logical 2560×1440 canvas):
+##   left-bottom: THROTTLE UP / THROTTLE DOWN (rounded rectangles with arrows)
+##   right-bottom: large circular FIRE, surrounded by CHAFF, SWITCH, RELOAD
+##   right-top: PAUSE button.
+## All button fills are very transparent so the battlefield remains visible.
+## Pressing a control dims it (fade) smoothly; releasing restores it. A steering
+## touch shows a white ring pointer at the touch point, follows drags, and fades
+## out over 1 second after release. These controls only exist while Touch Mode
+## is ON and the player is alive; they hide when paused/dead and reset held
+## states on exit/pause/death.
+
+const WHITE := Color(0.96, 0.97, 0.99, 1.0)
+## Almost-transparent fills: the battle background, dots and missiles show through.
+const IDLE_FILL := Color(0.0, 0.0, 0.0, 0.08)
+const IDLE_BORDER := Color(0.90, 0.93, 0.97, 0.86)
+const PRESSED_FILL := Color(0.80, 0.87, 0.96, 0.20)
+const PRESSED_BORDER := Color(1.0, 1.0, 1.0, 1.0)
+const FIRE_RADIUS := 105.0
+const TOUCH_TARGET_DEADZONE_PX := 24.0
+const THROTTLE_SIZE := Vector2(160.0, 108.0)
+## Pressed controls fade to this opacity; release returns smoothly to 1.0.
+const PRESSED_FADE_TARGET := 0.38
+const PRESSED_FADE_SPEED := 6.0
+const POINTER_RADIUS := 38.0
+const POINTER_FADE_SECONDS := 1.0
+
+const BUTTON_IDS := ["throttle_up", "throttle_down", "chaff", "switch_weapon", "reload", "fire", "pause"]
+
+const GLYPHS := {
+	"A": ["01110", "10001", "11111", "10001", "10001"],
+	"C": ["01110", "10001", "10000", "10001", "01110"],
+	"D": ["11110", "10001", "10001", "10001", "11110"],
+	"E": ["11111", "10000", "11110", "10000", "11111"],
+	"F": ["11111", "10000", "11110", "10000", "10000"],
+	"H": ["10001", "10001", "11111", "10001", "10001"],
+	"I": ["01110", "00100", "00100", "00100", "01110"],
+	"L": ["10000", "10000", "10000", "10000", "11111"],
+	"O": ["01110", "10001", "10001", "10001", "01110"],
+	"R": ["11110", "10001", "11110", "10010", "10001"],
+	"S": ["01111", "10000", "01110", "00001", "11110"],
+	"T": ["11111", "00100", "00100", "00100", "00100"],
+	"W": ["10001", "10001", "10101", "10101", "01010"],
+}
+
+var _player: Node2D
+var _battle_view: Control
+var _chaff_field: Node
+var _weapon_selection: Node
+var _cannon_manager: Node
+var _pause_menu: Control
+## touch index -> button id (only button touches; steering touch is separate)
+var _touches: Dictionary = {}
+var _steer_touch_index: int = -1
+var _active: bool = false
+## per-button opacity multiplier, animated while pressed/released
+var _button_fades: Dictionary = {}
+## Steering touch pointers: dictionaries with position, alpha, fading.
+var _pointers: Array[Dictionary] = []
+var _steer_pointer: Dictionary = {}
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var root := get_parent()
+	_player = root.get_node_or_null("BattleView/BattleViewport/World/PlayerFighter") as Node2D
+	_battle_view = root.get_node_or_null("BattleView") as Control
+	_chaff_field = root.get_node_or_null("BattleView/BattleViewport/World/ChaffField")
+	_weapon_selection = root.get_node_or_null("BattleView/BattleViewport/World/WeaponSelection")
+	_cannon_manager = root.get_node_or_null("BattleView/BattleViewport/World/CannonManager")
+	_pause_menu = root.get_node_or_null("PauseMenu") as Control
+	for button_id in BUTTON_IDS:
+		_button_fades[button_id] = 1.0
+	TouchInputState.reset()
+	_active = _is_active()
+	visible = _active
+	set_process(true)
+
+
+func _exit_tree() -> void:
+	TouchInputState.reset()
+
+
+func _is_active() -> bool:
+	if not GameSettings.touch_mode:
+		return false
+	if get_tree() == null or get_tree().paused:
+		return false
+	if _player == null or not bool(_player.get("alive")):
+		return false
+	return true
+
+
+func _process(delta: float) -> void:
+	var now_active := _is_active()
+	if now_active != _active:
+		_active = now_active
+		visible = _active
+		if not _active:
+			_release_all()
+		queue_redraw()
+	elif _active:
+		_animate_button_fades(delta)
+		_animate_pointers(delta)
+		queue_redraw()
+
+
+func _animate_button_fades(delta: float) -> void:
+	for button_id in BUTTON_IDS:
+		var target := PRESSED_FADE_TARGET if _is_button_held(button_id) else 1.0
+		var current := float(_button_fades.get(button_id, 1.0))
+		_button_fades[button_id] = move_toward(current, target, PRESSED_FADE_SPEED * delta)
+
+
+func _animate_pointers(delta: float) -> void:
+	for i in range(_pointers.size() - 1, -1, -1):
+		var pointer: Dictionary = _pointers[i]
+		if bool(pointer.get("fading", false)):
+			pointer["alpha"] = float(pointer.get("alpha", 1.0)) - delta / POINTER_FADE_SECONDS
+			if float(pointer["alpha"]) <= 0.0:
+				_pointers.remove_at(i)
+			else:
+				_pointers[i] = pointer
+
+
+func _release_all() -> void:
+	_touches.clear()
+	_steer_touch_index = -1
+	_steer_pointer = {}
+	_pointers.clear()
+	for button_id in BUTTON_IDS:
+		_button_fades[button_id] = 1.0
+	TouchInputState.reset()
+	queue_redraw()
+
+
+func _battle_rect() -> Rect2:
+	if _battle_view != null:
+		return _battle_view.get_global_rect()
+	return Rect2(544.0, 32.0, 1984.0, 1376.0)
+
+
+func _fire_center() -> Vector2:
+	var rect := _battle_rect()
+	return Vector2(rect.end.x - 200.0, rect.end.y - 180.0)
+
+
+func _button_rects() -> Dictionary:
+	var rect := _battle_rect()
+	var fire := _fire_center()
+	return {
+		"throttle_up": Rect2(rect.position.x + 72.0, rect.end.y - 300.0, THROTTLE_SIZE.x, THROTTLE_SIZE.y),
+		"throttle_down": Rect2(rect.position.x + 72.0, rect.end.y - 174.0, THROTTLE_SIZE.x, THROTTLE_SIZE.y),
+		"chaff": Rect2(fire.x - 355.0, fire.y - 41.0, 210.0, 82.0),
+		"switch_weapon": Rect2(fire.x - 325.0, fire.y - 156.0, 210.0, 82.0),
+		"reload": Rect2(fire.x - 235.0, fire.y - 281.0, 210.0, 82.0),
+		"pause": Rect2(rect.end.x - 200.0, rect.position.y + 42.0, 156.0, 84.0),
+	}
+
+
+func _button_at(canvas_position: Vector2) -> String:
+	var rects := _button_rects()
+	if canvas_position.distance_to(_fire_center()) <= FIRE_RADIUS:
+		return "fire"
+	for button_id in ["pause", "chaff", "switch_weapon", "reload", "throttle_up", "throttle_down"]:
+		if (rects[button_id] as Rect2).has_point(canvas_position):
+			return button_id
+	return ""
+
+
+## Used by MatchController's desktop mouse fallback: a click on a control must
+## not also steer the aircraft. Returns false when Touch Controls are hidden.
+func is_point_over_controls(canvas_position: Vector2) -> bool:
+	return _is_active() and not _button_at(canvas_position).is_empty()
+
+
+func is_point_over_steering_target(canvas_position: Vector2) -> bool:
+	return _battle_rect().has_point(canvas_position) and _canvas_center().distance_to(canvas_position) >= TOUCH_TARGET_DEADZONE_PX
+
+
+func _canvas_center() -> Vector2:
+	var rect := _battle_rect()
+	return rect.position + rect.size * 0.5
+
+
+func _canvas_position(screen_position: Vector2) -> Vector2:
+	return get_global_transform_with_canvas().affine_inverse() * screen_position
+
+
+func _is_button_held(button_id: String) -> bool:
+	return _touches.values().has(button_id)
+
+
+func _update_held_states() -> void:
+	TouchInputState.throttle_up = _is_button_held("throttle_up")
+	TouchInputState.throttle_down = _is_button_held("throttle_down")
+	TouchInputState.fire_held = _is_button_held("fire")
+
+
+func _input(event: InputEvent) -> void:
+	if not _is_active():
+		return
+	if event is InputEventScreenTouch:
+		var canvas_pos := _canvas_position(event.position)
+		if event.pressed:
+			if _touches.has(event.index):
+				return
+			var button_id := _button_at(canvas_pos)
+			if not button_id.is_empty():
+				_press_button(event.index, button_id)
+				get_viewport().set_input_as_handled()
+				return
+			if _steer_touch_index < 0 and _battle_rect().has_point(canvas_pos):
+				_steer_touch_index = event.index
+				_begin_steer_pointer(canvas_pos)
+				_apply_steering(canvas_pos)
+				get_viewport().set_input_as_handled()
+		else:
+			var handled := false
+			if _touches.has(event.index):
+				_touches.erase(event.index)
+				_update_held_states()
+				queue_redraw()
+				handled = true
+			if event.index == _steer_touch_index:
+				_steer_touch_index = -1
+				_end_steer_pointer()
+				handled = true
+			if handled:
+				get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag:
+		if _touches.has(event.index):
+			get_viewport().set_input_as_handled()
+			return
+		if event.index == _steer_touch_index:
+			var drag_pos := _canvas_position(event.position)
+			_move_steer_pointer(drag_pos)
+			_apply_steering(drag_pos)
+			get_viewport().set_input_as_handled()
+
+
+func _begin_steer_pointer(canvas_pos: Vector2) -> void:
+	var pointer := {"position": canvas_pos, "alpha": 1.0, "fading": false}
+	_pointers.append(pointer)
+	_steer_pointer = pointer
+
+
+func _move_steer_pointer(canvas_pos: Vector2) -> void:
+	if _steer_pointer.is_empty():
+		return
+	_steer_pointer["position"] = canvas_pos
+
+
+func _end_steer_pointer() -> void:
+	if _steer_pointer.is_empty():
+		return
+	_steer_pointer["fading"] = true
+	_steer_pointer = {}
+
+
+func _press_button(touch_index: int, button_id: String) -> void:
+	var was_held := _is_button_held(button_id)
+	_touches[touch_index] = button_id
+	_update_held_states()
+	if was_held:
+		queue_redraw()
+		return
+	match button_id:
+		"chaff":
+			if _chaff_field != null and _chaff_field.has_method("try_deploy_player"):
+				_chaff_field.call("try_deploy_player")
+		"switch_weapon":
+			if _weapon_selection != null and _weapon_selection.has_method("toggle_weapon"):
+				_weapon_selection.call("toggle_weapon")
+		"reload":
+			if _cannon_manager != null and _cannon_manager.has_method("request_manual_reload"):
+				_cannon_manager.call("request_manual_reload")
+		"pause":
+			if _pause_menu != null and _pause_menu.has_method("request_open_menu"):
+				_pause_menu.call("request_open_menu")
+	queue_redraw()
+
+
+func _apply_steering(canvas_position: Vector2) -> bool:
+	if _player == null:
+		return false
+	var rect := _battle_rect()
+	if not rect.has_point(canvas_position):
+		return false
+	var center := rect.position + rect.size * 0.5
+	var offset := canvas_position - center
+	if offset.length() < TOUCH_TARGET_DEADZONE_PX:
+		return false
+	_player.call("set_touch_target_heading", offset.angle())
+	return true
+
+
+func _button_fade(button_id: String) -> float:
+	return clampf(float(_button_fades.get(button_id, 1.0)), 0.0, 1.0)
+
+
+func _button_style(pressed: bool, fade: float) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	var fill := PRESSED_FILL if pressed else IDLE_FILL
+	var border := PRESSED_BORDER if pressed else IDLE_BORDER
+	style.bg_color = Color(fill.r, fill.g, fill.b, fill.a * fade)
+	style.border_color = Color(border.r, border.g, border.b, border.a * fade)
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(28)
+	return style
+
+
+func _draw() -> void:
+	if not _active:
+		return
+	var rects := _button_rects()
+	for button_id in ["throttle_up", "throttle_down", "chaff", "switch_weapon", "reload", "pause"]:
+		var rect: Rect2 = rects[button_id]
+		var fade := _button_fade(button_id)
+		draw_style_box(_button_style(_is_button_held(button_id), fade), rect)
+	_draw_throttle_arrow(rects["throttle_up"], true, _button_fade("throttle_up"))
+	_draw_throttle_arrow(rects["throttle_down"], false, _button_fade("throttle_down"))
+	_draw_centered_text("CHAFF", rects["chaff"], 5.0, _with_alpha(WHITE, _button_fade("chaff")))
+	_draw_centered_text("SWITCH", rects["switch_weapon"], 5.0, _with_alpha(WHITE, _button_fade("switch_weapon")))
+	_draw_centered_text("RELOAD", rects["reload"], 5.0, _with_alpha(WHITE, _button_fade("reload")))
+	_draw_pause_icon(rects["pause"], _button_fade("pause"))
+	# Large transparent circular FIRE button.
+	var center := _fire_center()
+	var fire_pressed := _is_button_held("fire")
+	var fire_fade := _button_fade("fire")
+	var fire_fill := PRESSED_FILL if fire_pressed else IDLE_FILL
+	var fire_border := PRESSED_BORDER if fire_pressed else IDLE_BORDER
+	draw_circle(center, FIRE_RADIUS, Color(fire_fill.r, fire_fill.g, fire_fill.b, fire_fill.a * fire_fade))
+	draw_arc(center, FIRE_RADIUS, 0.0, TAU, 96, Color(fire_border.r, fire_border.g, fire_border.b, fire_border.a * fire_fade), 4.0, true)
+	var fire_rect := Rect2(center - Vector2(FIRE_RADIUS, FIRE_RADIUS), Vector2(FIRE_RADIUS * 2.0, FIRE_RADIUS * 2.0))
+	_draw_centered_text("FIRE", fire_rect, 7.0, _with_alpha(WHITE, fire_fade))
+	# White steering pointers: transparent interior; follow drags; fade on release.
+	for pointer in _pointers:
+		var alpha := clampf(float(pointer.get("alpha", 1.0)), 0.0, 1.0)
+		if alpha <= 0.0:
+			continue
+		var pos: Vector2 = pointer.get("position", Vector2.ZERO)
+		draw_arc(pos, POINTER_RADIUS, 0.0, TAU, 72, Color(1.0, 1.0, 1.0, alpha), 4.0, true)
+
+
+func _with_alpha(color: Color, alpha: float) -> Color:
+	return Color(color.r, color.g, color.b, color.a * clampf(alpha, 0.0, 1.0))
+
+
+func _draw_throttle_arrow(rect: Rect2, up: bool, fade: float) -> void:
+	var color := _with_alpha(WHITE, fade)
+	var center := rect.position + rect.size * 0.5
+	if up:
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(center.x, center.y - 30.0),
+			Vector2(center.x - 28.0, center.y - 2.0),
+			Vector2(center.x + 28.0, center.y - 2.0),
+		]), color)
+		draw_rect(Rect2(center.x - 8.0, center.y - 2.0, 16.0, 28.0), color)
+	else:
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(center.x, center.y + 30.0),
+			Vector2(center.x - 28.0, center.y + 2.0),
+			Vector2(center.x + 28.0, center.y + 2.0),
+		]), color)
+		draw_rect(Rect2(center.x - 8.0, center.y - 26.0, 16.0, 28.0), color)
+
+
+func _draw_pause_icon(rect: Rect2, fade: float) -> void:
+	var color := _with_alpha(WHITE, fade)
+	var center := rect.position + rect.size * 0.5
+	draw_rect(Rect2(center.x - 17.0, center.y - 20.0, 12.0, 40.0), color)
+	draw_rect(Rect2(center.x + 5.0, center.y - 20.0, 12.0, 40.0), color)
+
+
+func _text_width(text: String, pixel_scale: float) -> float:
+	return (text.length() * 6.0 - 1.0) * pixel_scale
+
+
+func _draw_centered_text(text: String, rect: Rect2, pixel_scale: float, color: Color) -> void:
+	var width := _text_width(text, pixel_scale)
+	var height := 5.0 * pixel_scale
+	var origin := rect.position + Vector2((rect.size.x - width) * 0.5, (rect.size.y - height) * 0.5)
+	var cursor_x := origin.x
+	for i in range(text.length()):
+		var glyph: Array = GLYPHS.get(text[i], [])
+		for row in range(glyph.size()):
+			var bits: String = glyph[row]
+			for col in range(bits.length()):
+				if bits[col] == "1":
+					draw_rect(Rect2(cursor_x + col * pixel_scale, origin.y + row * pixel_scale, pixel_scale, pixel_scale), color)
+		cursor_x += 6.0 * pixel_scale

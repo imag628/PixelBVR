@@ -1,0 +1,525 @@
+extends Node2D
+
+signal destroyed(world_position: Vector2)
+## Emitted for every real enemy-cannon hit, including the fifth lethal hit.
+signal cannon_hit_taken(hit_position: Vector2)
+
+## Point-mass aircraft controller: throttle, afterburner, aerodynamic drag,
+## 9G turn model and binary key control with a rate-limited steering input.
+## The node origin is the only gameplay point; the Visual child is decoupled.
+##
+## Values below are the empty-aircraft calibration for this airframe. Different
+## aircraft can be separate scenes/instances with their own exported values.
+
+@export_group("Start state")
+@export_range(0.0, 100.0, 0.5) var throttle_percent: float = 90.0
+@export_range(0.0, 2000.0, 0.1) var speed_kmh: float = 700.0
+@export var afterburner: bool = false
+@export_range(0, 6, 1) var missile_count: int = 0
+## Which entry in res://config/aircraft.json this node loads.
+@export var aircraft_id: String = "f35a_current"
+
+@export_group("Empty-aircraft envelope")
+## Full-afterburner acceleration at v=0 (km/h per second). Calibrated so that
+## full AB, straight and empty goes 600 -> 1000 km/h in 12.0 seconds.
+@export var empty_ab_acceleration_kmh_s: float = 47.63375
+@export var dry_top_speed_kmh: float = 1100.0
+@export var ab_top_speed_kmh: float = 1500.0
+@export var max_g: float = 9.0
+## Speed at which the lift limit reaches max_g. Below it the available lift
+## load factor falls with speed squared; above it the structural max_g applies.
+@export var lift_corner_speed_kmh: float = 606.8
+
+@export_group("Loadout")
+@export var max_missile_count: int = 6
+@export_range(0.0, 1.0, 0.01) var full_load_mass_increase: float = 0.10
+## Full-load AB top speed after adding store drag; 1400 km/h for this aircraft.
+@export var full_load_ab_top_speed_kmh: float = 1400.0
+## C: at full actual load (load_ratio = current_g/max_g = 1) turning adds this
+## multiple of the current drag. Tuned so a clean aircraft at full afterburner
+## and full rudder settles at about 800 km/h:
+## C = (straight AB top speed / 800)^2 - 1 = (1500/800)^2 - 1.
+@export var full_turn_extra_drag: float = 2.515625
+
+@export_group("Controls")
+## Steering input travels at this fraction per second: -1 to +1 takes 1 s,
+## -1 to 0 (or 0 to +1) takes 0.5 s.
+@export var steer_rate_per_s: float = 2.0
+## Maximum angular-rate guard, separate from the stall authority below.
+@export var low_speed_turn_rate_cap_deg_s: float = 30.0
+## Temporary debug helper for testing loadout feel: number keys 0..4 and 6 set
+## the missile count directly. Key 5 is reserved for enemy missile debugging.
+## Remove when real loadout selection is implemented.
+@export var debug_loadout_hotkeys: bool = true
+
+@export_group("RWR")
+## Aircraft-specific white enemy-tracking warning response half-angle around
+## the nose (degrees, 0..180). No distance gate is applied.
+@export var enemy_tracking_warning_half_angle_deg: float = 90.0
+
+@export_group("Stall")
+## Deep-stall threshold: below this speed lift capability collapses steeply.
+## The old linear stall-authority mechanism has been removed.
+@export var deep_stall_speed_kmh: float = 280.0
+
+@export_group("Afterburner trail particles")
+@export var particle_field_path: NodePath
+@export var afterburner_trail_rate: float = 15.0
+
+var steer: float = 0.0
+## AI input interface. The player leaves ai_controlled=false and uses the
+## existing keyboard actions. An AI sets these intents and still goes through
+## the same rate-limited steering/throttle model.
+var ai_controlled: bool = false
+var ai_steer_input: float = 0.0
+var ai_throttle_target: float = 0.0
+var ai_afterburner_requested: bool = false
+## Touch steering target: world direction in radians, with y down matching
+## screen/world coordinates (0 = east/right, -PI/2 = north/up).
+## MatchController sets it from a press/drag in the battle area.
+var touch_heading_active: bool = false
+var touch_target_heading_rad: float = 0.0
+@export_group("Touch steering")
+## Heading error at which steering reaches full authority while turning.
+@export var touch_full_turn_error_deg: float = 16.0
+@export var touch_heading_deadband_deg: float = 0.5
+## Current lateral load in g; consumed by the screen-space G-load HUD.
+var current_g: float = 0.0
+## Target-validity flag used by missiles and hit handling. Once false all
+## later damage is ignored and the death sequence is already running.
+var alive: bool = true
+## Danger countdown state, read by BoundaryWarningHud. Inside the band this
+## counts down; outside it resets to the global boundary limit (5 s).
+var in_boundary_zone: bool = false
+var boundary_time_remaining: float = 5.0
+## Deep-stall state used by StallWarning, UiShake and future AI safety logic.
+var deep_stalled: bool = false
+var deep_stall_time_remaining: float = 5.0
+
+var _was_throttle_up_pressed: bool = false
+var _particle_field: Node
+var _particle_accumulator: float = 0.0
+var _visual_root: Node2D
+var _deep_stall_recovery_timer: float = 0.0
+var _deep_stall_shake_time: float = 0.0
+## Hidden cannon durability loaded from the aircraft JSON defense block.
+var _cannon_max_hits: int = 5
+var _cannon_reset_seconds: float = 5.0
+var _cannon_hits_remaining: int = 5
+var _cannon_reset_timer: float = 0.0
+@onready var _exhaust_flame: Sprite2D = $Visual/ExhaustFlame
+
+const GRAVITY_MPS2 := 9.80665
+const DEBUG_LOADOUT_KEYS := [KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6]
+
+
+func _ready() -> void:
+	_apply_aircraft_config()
+	throttle_percent = clampf(throttle_percent, 0.0, 100.0)
+	speed_kmh = maxf(speed_kmh, 0.0)
+	missile_count = clampi(missile_count, 0, maxi(max_missile_count, 0))
+	if afterburner:
+		throttle_percent = 100.0
+	boundary_time_remaining = GameConfig.BOUNDARY_LIMIT_SECONDS
+	in_boundary_zone = false
+	_cannon_hits_remaining = _cannon_max_hits
+	_cannon_reset_timer = 0.0
+	_particle_field = get_node_or_null(particle_field_path)
+	_visual_root = get_node_or_null("Visual") as Node2D
+	deep_stalled = false
+	deep_stall_time_remaining = GameConfig.DEEP_STALL_TIME_LIMIT_SECONDS
+	_deep_stall_recovery_timer = 0.0
+	_deep_stall_shake_time = 0.0
+	if _visual_root != null:
+		_visual_root.rotation = 0.0
+	_update_exhaust_art()
+
+
+func _apply_aircraft_config() -> void:
+	var aircraft := GameConfig.get_aircraft(aircraft_id)
+	if aircraft.is_empty():
+		push_warning("FlightController: aircraft config '%s' not found" % aircraft_id)
+		return
+	var flight: Dictionary = aircraft.get("flight", {})
+	empty_ab_acceleration_kmh_s = float(flight.get("empty_ab_acceleration_kmh_s", empty_ab_acceleration_kmh_s))
+	dry_top_speed_kmh = float(flight.get("dry_top_speed_kmh", dry_top_speed_kmh))
+	ab_top_speed_kmh = float(flight.get("ab_top_speed_kmh", ab_top_speed_kmh))
+	max_g = float(flight.get("max_g", max_g))
+	lift_corner_speed_kmh = maxf(float(flight.get("lift_corner_speed_kmh", lift_corner_speed_kmh)), 1.0)
+	low_speed_turn_rate_cap_deg_s = float(flight.get("low_speed_turn_rate_cap_deg_s", low_speed_turn_rate_cap_deg_s))
+	full_turn_extra_drag = float(flight.get("full_turn_extra_drag", full_turn_extra_drag))
+	deep_stall_speed_kmh = maxf(float(flight.get("deep_stall_speed_kmh", deep_stall_speed_kmh)), 1.0)
+	steer_rate_per_s = float(flight.get("steer_rate_per_s", steer_rate_per_s))
+	var loadout: Dictionary = aircraft.get("loadout", {})
+	max_missile_count = int(loadout.get("max_missile_count", max_missile_count))
+	full_load_mass_increase = float(loadout.get("full_load_mass_increase", full_load_mass_increase))
+	full_load_ab_top_speed_kmh = float(loadout.get("full_load_ab_top_speed_kmh", full_load_ab_top_speed_kmh))
+	var defense: Dictionary = aircraft.get("defense", {})
+	_cannon_max_hits = maxi(int(defense.get("cannon_max_hits", _cannon_max_hits)), 1)
+	_cannon_reset_seconds = maxf(float(defense.get("cannon_reset_seconds", _cannon_reset_seconds)), 0.001)
+	_cannon_hits_remaining = _cannon_max_hits
+	var visual: Dictionary = aircraft.get("visual", {})
+	afterburner_trail_rate = float(visual.get("afterburner_trail_rate", afterburner_trail_rate))
+	_apply_aircraft_visual(visual)
+	var radar := get_node_or_null("Radar")
+	if radar != null and radar.has_method("apply_config"):
+		radar.call("apply_config", aircraft.get("radar", {}))
+	var rwr: Dictionary = aircraft.get("rwr", {})
+	enemy_tracking_warning_half_angle_deg = clampf(float(rwr.get("enemy_tracking_warning_half_angle_deg", enemy_tracking_warning_half_angle_deg)), 0.0, 180.0)
+
+
+func _apply_aircraft_visual(visual: Dictionary) -> void:
+	var body := get_node_or_null("Visual/Body") as Sprite2D
+	if body != null:
+		var body_path := str(visual.get("aircraft_sprite", ""))
+		if not body_path.is_empty() and ResourceLoader.exists(body_path):
+			var texture := load(body_path) as Texture2D
+			if texture != null:
+				body.texture = texture
+	if _exhaust_flame != null:
+		var exhaust_path := str(visual.get("exhaust_sprite", ""))
+		if not exhaust_path.is_empty() and ResourceLoader.exists(exhaust_path):
+			var exhaust_texture := load(exhaust_path) as Texture2D
+			if exhaust_texture != null:
+				_exhaust_flame.texture = exhaust_texture
+
+
+func _physics_process(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	if _cannon_hits_remaining < _cannon_max_hits:
+		_cannon_reset_timer = maxf(0.0, _cannon_reset_timer - delta)
+		if _cannon_reset_timer <= 0.0:
+			_cannon_hits_remaining = _cannon_max_hits
+	_update_debug_loadout()
+	_update_throttle(delta)
+	_update_steering(delta)
+	_update_heading(delta)
+	_update_speed(delta)
+	_update_position(delta)
+	_update_deep_stall(delta)
+	_update_boundary_danger(delta)
+	_update_exhaust_art()
+	_update_afterburner_trail(delta)
+
+
+func _update_throttle(delta: float) -> void:
+	if ai_controlled:
+		_update_throttle_ai(delta)
+		return
+	# Existing project actions already map W/Up and S/Down (plus their WASD and
+	# arrow counterparts). Input stays independent from the steering keys.
+	var up := Input.is_action_pressed("move_up") or TouchInputState.throttle_up
+	var down := Input.is_action_pressed("move_down") or TouchInputState.throttle_down
+	var up_just_pressed := up and not _was_throttle_up_pressed
+
+	if afterburner:
+		if down:
+			# First press pulls the lever back to the 100% dry detent only.
+			afterburner = false
+			throttle_percent = 100.0
+		_was_throttle_up_pressed = up
+		return
+
+	if up_just_pressed and not down and throttle_percent >= 99.999:
+		# A fresh push at the 100% dry detent lights the single full-AB position.
+		afterburner = true
+		throttle_percent = 100.0
+	elif up and not down:
+		throttle_percent = minf(100.0, throttle_percent + GameConfig.THROTTLE_RATE_PERCENT_PER_SECOND * delta)
+	elif down and not up:
+		throttle_percent = maxf(0.0, throttle_percent - GameConfig.THROTTLE_RATE_PERCENT_PER_SECOND * delta)
+
+	_was_throttle_up_pressed = up
+
+
+func _update_throttle_ai(delta: float) -> void:
+	var rate := GameConfig.THROTTLE_RATE_PERCENT_PER_SECOND
+	var target := clampf(ai_throttle_target, 0.0, 100.0)
+	if ai_afterburner_requested:
+		if afterburner:
+			throttle_percent = 100.0
+			return
+		if throttle_percent < 100.0:
+			throttle_percent = minf(100.0, throttle_percent + rate * delta)
+			if throttle_percent >= 100.0 - 0.00001:
+				throttle_percent = 100.0
+				afterburner = true
+			return
+		throttle_percent = 100.0
+		afterburner = true
+		return
+	if afterburner:
+		# Leaving afterburner drops to the 100% dry detent first, matching the
+		# player's first S press; further reduction continues at the same rate.
+		afterburner = false
+		throttle_percent = 100.0
+	throttle_percent = move_toward(throttle_percent, target, rate * delta)
+
+
+func set_ai_control(steer_input: float, throttle_target: float, afterburner_requested: bool) -> void:
+	ai_steer_input = clampf(steer_input, -1.0, 1.0)
+	ai_throttle_target = clampf(throttle_target, 0.0, 100.0)
+	ai_afterburner_requested = afterburner_requested
+
+
+func set_touch_target_heading(heading_rad: float) -> void:
+	touch_heading_active = true
+	touch_target_heading_rad = wrapf(heading_rad, -PI, PI)
+
+
+func clear_touch_target_heading() -> void:
+	touch_heading_active = false
+
+
+func _update_steering(delta: float) -> void:
+	var target := 0.0
+	if ai_controlled:
+		target = clampf(ai_steer_input, -1.0, 1.0)
+	else:
+		var left := Input.is_action_pressed("move_left")
+		var right := Input.is_action_pressed("move_right")
+		# Keyboard steering overrides a pending touch heading.
+		if touch_heading_active and (left or right):
+			touch_heading_active = false
+		if touch_heading_active:
+			var current_heading := rotation - PI * 0.5
+			var heading_error := wrapf(touch_target_heading_rad - current_heading, -PI, PI)
+			if absf(heading_error) <= deg_to_rad(touch_heading_deadband_deg):
+				target = 0.0
+			else:
+				target = clampf(heading_error / deg_to_rad(maxf(touch_full_turn_error_deg, 1.0)), -1.0, 1.0)
+		else:
+			if right and not left:
+				target = 1.0
+			elif left and not right:
+				target = -1.0
+			# Both keys held, or neither held: target 0 (centre).
+	steer = move_toward(steer, target, steer_rate_per_s * delta)
+
+
+func _update_speed(delta: float) -> void:
+	var n := _clamped_missile_count()
+	var load_slots := float(maxi(max_missile_count, 1))
+	var mass_ratio := 1.0 + full_load_mass_increase * float(n) / load_slots
+	# Store drag scales linearly with missile count. The full-load drag factor
+	# is derived from the required full-load AB top speed.
+	var full_load_drag_factor := pow(ab_top_speed_kmh / maxf(full_load_ab_top_speed_kmh, 1.0), 2.0)
+	var drag_factor := 1.0 + (full_load_drag_factor - 1.0) * float(n) / load_slots
+
+	# Empty-aircraft thrust acceleration (before dividing by mass ratio).
+	var empty_dry_acceleration := empty_ab_acceleration_kmh_s * pow(dry_top_speed_kmh / ab_top_speed_kmh, 2.0)
+	var thrust_acceleration_empty := empty_ab_acceleration_kmh_s
+	if not afterburner:
+		thrust_acceleration_empty = empty_dry_acceleration * (throttle_percent / 100.0)
+
+	# k is defined by the empty aircraft's AB top speed: k * vmax_ab^2 = a_AB.
+	var drag_coefficient := empty_ab_acceleration_kmh_s / (ab_top_speed_kmh * ab_top_speed_kmh)
+	# Induced drag follows the ACTUAL load factor produced by the turn, not the
+	# raw rudder input. A lift-limited low-speed turn therefore pays only for
+	# the G it can actually generate.
+	var load_ratio := clampf(absf(current_g) / maxf(max_g, 0.001), 0.0, 1.0)
+	var turn_drag_multiplier := 1.0 + full_turn_extra_drag * load_ratio * load_ratio
+	var drag_acceleration := drag_coefficient * speed_kmh * speed_kmh
+	drag_acceleration *= drag_factor * turn_drag_multiplier
+
+	# Same store drag multiplier applies to both base and turning drag; mass
+	# divides every acceleration term (including braking by drag).
+	var dv_dt := (thrust_acceleration_empty - drag_acceleration) / mass_ratio
+	speed_kmh = maxf(0.0, speed_kmh + dv_dt * delta)
+
+
+func _update_heading(delta: float) -> void:
+	var effective_steer := steer
+	if is_zero_approx(effective_steer):
+		current_g = 0.0
+		return
+	var speed_mps := speed_kmh / 3.6
+	var turn_rate_cap := deg_to_rad(low_speed_turn_rate_cap_deg_s)
+	var turn_rate_rad_s := turn_rate_cap
+	if speed_mps > 0.0001:
+		var g_limit := _available_g_limit(speed_kmh)
+		turn_rate_rad_s = minf(turn_rate_cap, g_limit * GRAVITY_MPS2 / speed_mps)
+	current_g = absf(effective_steer) * turn_rate_rad_s * speed_mps / GRAVITY_MPS2
+	rotation = wrapf(rotation + effective_steer * turn_rate_rad_s * delta, -PI, PI)
+
+
+func _lift_limited_g_limit(speed: float) -> float:
+	var lift_fraction := clampf(speed / maxf(lift_corner_speed_kmh, 0.001), 0.0, 1.0)
+	return minf(max_g, max_g * lift_fraction * lift_fraction)
+
+
+func _available_g_limit(speed: float) -> float:
+	var limit := _lift_limited_g_limit(speed)
+	if speed < deep_stall_speed_kmh:
+		var deep_fraction := clampf(speed / maxf(deep_stall_speed_kmh, 0.001), 0.0, 1.0)
+		limit *= pow(deep_fraction, GameConfig.DEEP_STALL_LIFT_POWER)
+	return limit
+
+
+func _update_position(delta: float) -> void:
+	# Scalar airspeed is always along the current nose direction (no sideslip).
+	var speed_world_px_s := speed_kmh * GameUnits.PIXELS_PER_KM / 3600.0
+	global_position += Vector2.UP.rotated(rotation) * speed_world_px_s * delta
+
+
+func _update_exhaust_art() -> void:
+	# Dry thrust uses the existing 0..2 art stages; full afterburner jumps to
+	# stage 4. Stage 3 stays unused until (if ever) partial AB stages are added.
+	var frame := 0
+	if afterburner:
+		frame = 4
+	elif throttle_percent > 50.0:
+		frame = 2
+	elif throttle_percent > 0.0:
+		frame = 1
+	if _exhaust_flame != null:
+		_exhaust_flame.frame = frame
+
+
+func _update_afterburner_trail(delta: float) -> void:
+	# Gray trail only while the afterburner is lit; particles are spawned near
+	# the current exhaust flame anchor and then live independently in the world.
+	if _particle_field == null or _exhaust_flame == null or not afterburner:
+		_particle_accumulator = 0.0
+		return
+	_particle_accumulator += delta * afterburner_trail_rate
+	var emission_center: Vector2 = _exhaust_flame.global_position
+	while _particle_accumulator >= 1.0:
+		_particle_accumulator -= 1.0
+		_particle_field.call("spawn_afterburner", emission_center)
+
+
+func _clamped_missile_count() -> int:
+	return clampi(missile_count, 0, maxi(max_missile_count, 0))
+
+
+## Deep-stall state machine. Entry is speed < deep_stall_speed_kmh; recovery
+## requires speed >= threshold + 10 km/h held for 0.3 s. While deep-stalled the
+## available lift load is additionally scaled by (v / deep_stall_speed)^4.
+func _update_deep_stall(delta: float) -> void:
+	if not alive:
+		return
+	if not deep_stalled:
+		if speed_kmh < deep_stall_speed_kmh:
+			deep_stalled = true
+			deep_stall_time_remaining = GameConfig.DEEP_STALL_TIME_LIMIT_SECONDS
+			_deep_stall_recovery_timer = 0.0
+			_deep_stall_shake_time = 0.0
+	else:
+		var recovery_speed := deep_stall_speed_kmh + GameConfig.DEEP_STALL_RECOVERY_MARGIN_KMH
+		if speed_kmh >= recovery_speed:
+			_deep_stall_recovery_timer += delta
+			if _deep_stall_recovery_timer >= GameConfig.DEEP_STALL_RECOVERY_HOLD_SECONDS:
+				deep_stalled = false
+				deep_stall_time_remaining = GameConfig.DEEP_STALL_TIME_LIMIT_SECONDS
+				_deep_stall_recovery_timer = 0.0
+		else:
+			_deep_stall_recovery_timer = 0.0
+
+	if deep_stalled:
+		deep_stall_time_remaining = maxf(0.0, deep_stall_time_remaining - delta)
+		if deep_stall_time_remaining <= 0.0:
+			destroy_aircraft()
+			return
+		# Visual-only sine wobble around the point-mass origin. Gameplay
+		# rotation/radar/camera/collision are untouched.
+		_deep_stall_shake_time += delta
+		if _visual_root != null:
+			var target_angle := deg_to_rad(GameConfig.DEEP_STALL_SHAKE_DEGREES) * sin(TAU * GameConfig.DEEP_STALL_SHAKE_HZ * _deep_stall_shake_time)
+			_visual_root.rotation = target_angle
+	else:
+		_deep_stall_shake_time = 0.0
+		if _visual_root != null:
+			_visual_root.rotation = move_toward(_visual_root.rotation, 0.0, deg_to_rad(18.0) * delta)
+
+
+func is_deep_stalled() -> bool:
+	return deep_stalled
+
+
+func get_deep_stall_time_remaining() -> float:
+	return deep_stall_time_remaining
+
+
+## Called by the missile manager after a successful launch. Performance values
+## read _clamped_missile_count() every physics tick, so they change immediately.
+func consume_missile() -> bool:
+	if _clamped_missile_count() <= 0:
+		return false
+	missile_count = _clamped_missile_count() - 1
+	return true
+
+
+func get_velocity_vector_kmh() -> Vector2:
+	return Vector2.UP.rotated(global_rotation) * speed_kmh
+
+
+func _update_boundary_danger(delta: float) -> void:
+	if not alive:
+		return
+	var band: float = GameUnits.km_to_world_pixels(GameUnits.BOUNDARY_BAND_KM)
+	var position := global_position
+	in_boundary_zone = (
+		position.x < band or position.x > GameUnits.MAP_SIZE.x - band
+		or position.y < band or position.y > GameUnits.MAP_SIZE.y - band
+	)
+	if not in_boundary_zone:
+		boundary_time_remaining = GameConfig.BOUNDARY_LIMIT_SECONDS
+		return
+	boundary_time_remaining = maxf(0.0, boundary_time_remaining - delta)
+	if boundary_time_remaining <= 0.0:
+		destroy_aircraft()
+
+
+## Called when the boundary countdown expires (and reusable for future damage).
+func take_hit() -> void:
+	destroy_aircraft()
+
+
+## One real enemy-cannon hit. Uses the same hidden five-hit / 5 s idle reset
+## durability as EnemyFighter.apply_cannon_hit(). Emits cannon_hit_taken
+## before any lethal destruction so the fifth hit still plays hit feedback.
+func apply_cannon_hit() -> bool:
+	if not alive:
+		return false
+	_cannon_hits_remaining = maxi(_cannon_hits_remaining - 1, 0)
+	_cannon_reset_timer = _cannon_reset_seconds
+	cannon_hit_taken.emit(global_position)
+	if _cannon_hits_remaining <= 0:
+		destroy_aircraft()
+		return true
+	return false
+
+
+func get_cannon_hits_remaining() -> int:
+	return _cannon_hits_remaining
+
+
+func destroy_aircraft() -> void:
+	if not alive:
+		return
+	alive = false
+	deep_stalled = false
+	deep_stall_time_remaining = 0.0
+	_deep_stall_recovery_timer = 0.0
+	if _visual_root != null:
+		_visual_root.rotation = 0.0
+	_cannon_hits_remaining = 0
+	_cannon_reset_timer = 0.0
+	afterburner = false
+	current_g = 0.0
+	steer = 0.0
+	set_physics_process(false)
+	visible = false
+	destroyed.emit(global_position)
+
+
+func _update_debug_loadout() -> void:
+	if not debug_loadout_hotkeys or ai_controlled:
+		return
+	for i in range(DEBUG_LOADOUT_KEYS.size()):
+		if i == 5:
+			continue
+		if i <= max_missile_count and Input.is_key_pressed(DEBUG_LOADOUT_KEYS[i]):
+			missile_count = i

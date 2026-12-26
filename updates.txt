@@ -1,0 +1,18 @@
+v0.12
+加入了 QUICKSTART：主菜单直接进入 Classic 1v1，双方机型随机（当前仅 F-35A），AI 难度沿用上次 Classic 1v1 的选择（默认 Realistic）
+加入了触屏操作模式：在 Settings → TOUCH MODE 开启后，可点击/拖动战斗区设定目标航向，白色圆圈指针跟随并在松手后淡出
+加入了触屏悬浮按钮：油门加减、发射、箔条、切换武器、装填、暂停；支持多点触控；按钮与指针为透明样式，按下有淡化反馈
+加入了各菜单选项的点击音效
+删除了局内调试信息显示
+v0.11
+加入了外部配置：可在游戏目录直接编辑 config/aircraft.json 与 config/missiles.json 调整飞机和导弹，配置无效时自动使用内置默认值
+键位改为游戏同目录的 keybindings.cfg，可直接编辑或通过 Settings → Key Bindings 修改；默认移动键为 W/S/A/D
+修复了 Classic 1v1 点击 START 后卡住并闪退的问题
+暂停菜单与阵亡菜单的退出改为 MAIN MENU；退出游戏只从主菜单的 EXIT 进行
+v0.1
+加入了主菜单、Solo 模式选择页与 Settings 设置页；Lan、Aircrafts 暂未开放
+加入了 Classic 1v1 空战，可选择双方机型（当前仅 F-35A）与 AI 难度
+加入了 Arcade、Realistic、FullSim、ExPower 四档敌机 AI，现可在 Classic 1v1 使用；ExPower 的机器学习尚未启用
+加入了飞行、雷达锁定、导弹、机炮、箔条与 RWR 告警
+加入了主音量滑块、窗口/全屏切换与键位绑定设置
+加入了随机出生：双方分别在距左右边界 10km 的竖线上随机出生，纵向间距不超过 50km，出生时朝向地图中心
