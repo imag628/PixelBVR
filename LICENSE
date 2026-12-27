@@ -1,34 +1,21 @@
-PixelBVR — All Rights Reserved License
-Copyright (c) 2026 imag (chen_czy_mc@163.com). All rights reserved.
+MIT License
 
-This repository is made publicly viewable for transparency and for
-distribution of official releases. It is NOT open-source software, and no
-open-source license is granted.
+Copyright (c) 2026 imag
 
-1. NO SOURCE LICENSE
-No permission is granted to copy, modify, merge, publish, distribute,
-sublicense, sell, rent, reverse engineer, or create derivative works from
-the source code, game assets, documentation, or other repository contents,
-except for viewing the repository through GitHub's normal public interface
-or as expressly permitted in writing by the copyright holder or by
-applicable law.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-2. OFFICIAL RELEASES ONLY
-Official binary releases published by the copyright holder are the only
-versions provided for use by other people. You may download and play an
-official release for personal, non-commercial entertainment. You may not
-redistribute, resell, modify, reverse engineer, or include an official
-release in another product without the copyright holder's prior written
-permission.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-3. THIRD-PARTY MATERIALS
-Third-party fonts, tools, libraries, or other materials included in this
-repository remain under their own licenses. Their licenses are not changed
-by this notice. For example, the Fusion Pixel font files under
-assets/fonts/fusion/ are distributed under the SIL Open Font License 1.1;
-see assets/fonts/fusion/OFL.txt and SOURCE.md.
-
-4. RESERVATION OF RIGHTS
-All rights not expressly granted in this notice are reserved by the
-copyright holder. Making this repository public does not grant any license
-to use the source code or assets beyond what is expressly stated here.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

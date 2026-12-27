@@ -3,9 +3,9 @@
 作者：imag  
 邮箱：chen_czy_mc@163.com
 
-## 许可与发布
+## 开源许可
 
-本仓库公开用于展示开发过程及分发官方发布版，**不是开源软件**；除 GitHub 正常公开浏览外，未授予复制、修改、再分发或衍生制作等权利。他人可下载游玩官方发布版，但不得自行构建、修改、再分发或商用，详细条款见 [LICENSE](LICENSE)。字体等第三方素材仍遵循各自原许可证（见 `assets/fonts/fusion/OFL.txt`）。
+本项目采用 **MIT License** 开源，允许使用、复制、修改、合并、发布、分发、再许可和销售软件副本；完整条款见 [LICENSE](LICENSE)。第三方字体、音频、工具等素材继续遵循各自原许可证，例如 Fusion Pixel 字体采用 SIL OFL 1.1，见 `assets/fonts/fusion/OFL.txt` 与 `assets/audio/README.md`。
 
 > **当前用户版本：v0.12**（2026-12-26）。面向用户的简洁更新日志见 [updates.txt](updates.txt)（最新版本在最前面）；技术版本说明见 [VERSION.md](VERSION.md)。开始实装 AI 前的冻结备份为 `backups/PixelBVR_v0.1_pre_ai_implementation_2026-12-25.zip`；更早的 v0.0 基线仍保留且未改动（备份文件名是开发期编号，与用户发布号无关）。
 
