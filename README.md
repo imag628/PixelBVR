@@ -651,3 +651,4 @@ godot --headless --path . --export-release "Windows Desktop" "builds/windows/Pix
 ```
 
 Android 预设和此前导出的 APK 暂时保留，不删除也不作为当前验收项。不要把 `.godot/`、`builds/`、keystore 或 `.godot/export_credentials.cfg` 提交到版本库。
+**干净发布包规则（2026-12-27）**：发布包不再包含任何玩家偏好/本地设置文件。新增 `tools/package_release.py` 白名单打包：只收 exe、`README.txt`、`updates.txt`、`LICENSE`、`licenses/` 下第三方许可证；明确排除并校验禁止 `config/`、`keybindings.cfg`、`settings.cfg`、`config_errors.txt`、`.cfg/.log/.tmp` 等。命令示例：`python tools/package_release.py --version v0.13`（可加 `--exe`、`--output`、`--force`）；默认输出 `release/PixelBVR_<version>_windows_x64.zip` 并更新该目录 SHA256SUMS。首次运行由游戏自行生成 `config/*.json` 默认副本与 `keybindings.cfg`；游戏内嵌的 singleplayer 默认模板与 official 数据仍随 exe 打包（不是外部偏好文件）。README.txt 已改为区分“发布包内文件”和“首次启动自动生成文件”。临时输出测试：zip 条目仅 exe/README.txt/updates.txt/LICENSE/licenses/Godot-LICENSE.txt，禁用项检查为空，SHA256SUMS 与实际 zip 哈希一致。现有已发布的 GitHub v0.11/v0.12 归档未重写。

@@ -80,7 +80,7 @@ Esc 与 Enter 是固定保留键，不能绑定给战斗操作。
 - 不要修改 schema_version 或默认条目 id（f35a_current / aim_120d）。
 - 如果 JSON 写坏：游戏会回退到内置默认配置，在 config/config_errors.txt 写明原因，
   并在主菜单底部显示红色 CONFIG ERROR。
-- 字段说明与示例见 config/README.txt。
+- 字段中文说明可在游戏内 Aircrafts → CONFIG 页查看；完整字段说明/示例见项目仓库的 config/README.txt（发布包不再附带该说明文件）。
 
 键位文件 keybindings.cfg
 ------------------------
@@ -88,15 +88,23 @@ Esc 与 Enter 是固定保留键，不能绑定给战斗操作。
 - 也可以在 Settings → Key Bindings 中修改，保存会立即写回该文件。
 - 手动改动后请重启游戏生效；Esc / Enter 保留，不能绑定给其他操作。
 
-文件说明
---------
+发布包内文件（干净发布包）
+------------------------
 PixelBVR.exe              游戏程序（单文件，已内嵌资源）
 README.txt                本说明
 updates.txt               更新日志（新版本在最前）
-keybindings.cfg           键位绑定（可编辑）
-config/aircraft.json      飞机配置（可编辑）
-config/missiles.json      导弹配置（可编辑）
-config/README.txt         JSON 配置修改说明
+LICENSE                   项目 MIT 许可证
 licenses/Godot-LICENSE.txt   Godot Engine 许可声明
+
+首次启动自动生成（不属于发布包）
+------------------------------
+keybindings.cfg           键位绑定（可编辑）
+config/aircraft.json      飞机配置默认副本（可编辑）
+config/missiles.json      导弹配置默认副本（可编辑）
+config/config_errors.txt  仅配置错误时生成
+user://settings.cfg       主音量/全屏/触屏模式等用户偏好（位于系统用户目录）
+
+发布包不包含玩家偏好或自定义配置；上述文件由游戏首次运行时自行生成，
+不会覆盖 exe 同目录已有的 keybindings.cfg 或 config/*.json。
 
 更新日志见 updates.txt，例如 v0.11 相对 v0.1 的改动。
