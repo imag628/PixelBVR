@@ -51,6 +51,9 @@ const GLYPHS := {
 
 
 func _ready() -> void:
+	if AndroidLayout.is_android_layout():
+		position = Vector2(32.0, 628.0)
+		pixel_scale = 6.0
 	_player = get_node_or_null(player_path)
 	_weapon_state = get_node_or_null(weapon_state_path)
 	_cannon_manager = get_node_or_null(cannon_manager_path)

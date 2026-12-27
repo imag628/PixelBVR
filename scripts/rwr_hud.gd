@@ -55,6 +55,17 @@ var _next_peak_time: float = 0.5
 
 
 func _ready() -> void:
+	if AndroidLayout.is_android_layout():
+		# Android: both warning rings are twice as large overall (radii,
+		# thickness, segment sizes and spacing).
+		reference_radius_world *= 2.0
+		sector_thickness_world *= 2.0
+		dot_size_world *= 2.0
+		dot_spacing_world *= 2.0
+		missile_warning_inner_radius_world *= 2.0
+		missile_warning_outer_radius_world *= 2.0
+		missile_warning_line_width_world *= 2.0
+		missile_warning_line_spacing_world *= 2.0
 	_player = get_node_or_null(player_path) as Node2D
 	_enemy = get_node_or_null(enemy_path) as Node2D
 	_enemy_missiles = get_node_or_null(missile_manager_path)

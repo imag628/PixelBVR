@@ -50,7 +50,7 @@ const POINTER_FADE_SECONDS := 1.0
 const MOUSE_BUTTON_INDEX := -1
 const MOUSE_STEER_INDEX := -2
 
-const BUTTON_IDS := ["throttle_up", "throttle_down", "chaff", "switch_weapon", "reload", "fire", "pause"]
+const BUTTON_IDS := ["throttle_up", "throttle_down", "chaff", "chaff_right", "switch_weapon", "reload", "fire", "pause"]
 
 const GLYPHS := {
 	"A": ["01110", "10001", "11111", "10001", "10001"],
@@ -175,7 +175,7 @@ func _screen_rect() -> Rect2:
 
 
 func _is_android_layout() -> bool:
-	return OS.has_feature("android") or OS.get_cmdline_user_args().has("--android-preview")
+	return AndroidLayout.is_android_layout()
 
 
 func _layout_scale() -> float:
@@ -184,6 +184,10 @@ func _layout_scale() -> float:
 
 func _fire_radius() -> float:
 	return FIRE_RADIUS * _layout_scale()
+
+
+func _pointer_radius() -> float:
+	return POINTER_RADIUS * (1.5 if _is_android_layout() else 1.0)
 
 
 func _fire_center() -> Vector2:
@@ -201,7 +205,7 @@ func _button_rects() -> Dictionary:
 	var bottom := rect.end.y - LAYOUT_BOTTOM_MARGIN
 	var left := rect.position.x + LAYOUT_LEFT_MARGIN
 	var function_x := left + throttle_size.x + CLUSTER_GAP
-	return {
+	var rects := {
 		"throttle_up": Rect2(left, bottom - throttle_size.y * 2.0 - THROTTLE_GAP, throttle_size.x, throttle_size.y),
 		"throttle_down": Rect2(left, bottom - throttle_size.y, throttle_size.x, throttle_size.y),
 		"chaff": Rect2(function_x, bottom - function_size.y, function_size.x, function_size.y),
@@ -209,14 +213,24 @@ func _button_rects() -> Dictionary:
 		"reload": Rect2(function_x, bottom - function_size.y * 3.0 - FUNCTION_GAP * 2.0, function_size.x, function_size.y),
 		"pause": Rect2(rect.end.x - PAUSE_RIGHT_MARGIN - pause_size.x, rect.position.y + PAUSE_TOP_MARGIN, pause_size.x, pause_size.y),
 	}
+	if _is_android_layout():
+		# Android-only extra CHAFF directly above FIRE.
+		var fire := _fire_center()
+		rects["chaff_right"] = Rect2(
+			fire.x - function_size.x * 0.5,
+			fire.y - _fire_radius() - 24.0 - function_size.y,
+			function_size.x,
+			function_size.y
+		)
+	return rects
 
 
 func _button_at(canvas_position: Vector2) -> String:
 	var rects := _button_rects()
 	if canvas_position.distance_to(_fire_center()) <= _fire_radius():
 		return "fire"
-	for button_id in ["pause", "chaff", "switch_weapon", "reload", "throttle_up", "throttle_down"]:
-		if (rects[button_id] as Rect2).has_point(canvas_position):
+	for button_id in ["pause", "chaff_right", "chaff", "switch_weapon", "reload", "throttle_up", "throttle_down"]:
+		if rects.has(button_id) and (rects[button_id] as Rect2).has_point(canvas_position):
 			return button_id
 	return ""
 
@@ -384,7 +398,7 @@ func _press_button(touch_index: int, button_id: String) -> void:
 		queue_redraw()
 		return
 	match button_id:
-		"chaff":
+		"chaff", "chaff_right":
 			if _chaff_field != null and _chaff_field.has_method("try_deploy_player"):
 				_chaff_field.call("try_deploy_player")
 		"switch_weapon":
@@ -434,7 +448,8 @@ func _button_style(pressed: bool, fade: float, corner_radius: int = 34) -> Style
 	style.bg_color = Color(fill.r, fill.g, fill.b, fill.a * fade)
 	style.border_color = Color(border.r, border.g, border.b, border.a * fade)
 	var scale := _layout_scale()
-	style.set_border_width_all(maxi(1, int(round(4.0 * scale))))
+	var border_scale := 2.0 if _is_android_layout() else 1.0
+	style.set_border_width_all(maxi(1, int(round(4.0 * scale * border_scale))))
 	style.set_corner_radius_all(maxi(1, int(round(float(corner_radius) * scale))))
 	return style
 
@@ -452,11 +467,15 @@ func _draw() -> void:
 		var rect: Rect2 = rects[button_id]
 		var fade := _button_fade(button_id)
 		draw_style_box(_button_style(_is_button_held(button_id), fade, 34), rect)
+	if rects.has("chaff_right"):
+		draw_style_box(_button_style(_is_button_held("chaff_right"), _button_fade("chaff_right"), 34), rects["chaff_right"])
 	_draw_throttle_arrow(rects["throttle_up"], true, _button_fade("throttle_up"))
 	_draw_throttle_arrow(rects["throttle_down"], false, _button_fade("throttle_down"))
 	_draw_centered_text("CHAFF", rects["chaff"], 6.0 * scale, _with_alpha(WHITE, _button_fade("chaff")))
 	_draw_centered_text("SWITCH", rects["switch_weapon"], 6.0 * scale, _with_alpha(WHITE, _button_fade("switch_weapon")))
 	_draw_centered_text("RELOAD", rects["reload"], 6.0 * scale, _with_alpha(WHITE, _button_fade("reload")))
+	if rects.has("chaff_right"):
+		_draw_centered_text("CHAFF", rects["chaff_right"], 6.0 * scale, _with_alpha(WHITE, _button_fade("chaff_right")))
 	_draw_pause_icon(rects["pause"], _button_fade("pause"))
 	# Large transparent circular FIRE button.
 	var center := _fire_center()
@@ -466,7 +485,8 @@ func _draw() -> void:
 	var fire_fill := PRESSED_FILL if fire_pressed else IDLE_FILL
 	var fire_border := PRESSED_BORDER if fire_pressed else IDLE_BORDER
 	draw_circle(center, radius, Color(fire_fill.r, fire_fill.g, fire_fill.b, fire_fill.a * fire_fade))
-	draw_arc(center, radius, 0.0, TAU, 128, Color(fire_border.r, fire_border.g, fire_border.b, fire_border.a * fire_fade), 5.0 * scale, true)
+	var border_scale := 2.0 if _is_android_layout() else 1.0
+	draw_arc(center, radius, 0.0, TAU, 128, Color(fire_border.r, fire_border.g, fire_border.b, fire_border.a * fire_fade), 5.0 * scale * border_scale, true)
 	var fire_rect := Rect2(center - Vector2(radius, radius), Vector2(radius * 2.0, radius * 2.0))
 	_draw_centered_text("FIRE", fire_rect, 8.0 * scale, _with_alpha(WHITE, fire_fade))
 	# White steering pointers: transparent interior; follow drags; fade on release.
@@ -475,7 +495,7 @@ func _draw() -> void:
 		if alpha <= 0.0:
 			continue
 		var pos: Vector2 = pointer.get("position", Vector2.ZERO)
-		draw_arc(pos, POINTER_RADIUS, 0.0, TAU, 72, Color(1.0, 1.0, 1.0, alpha), 4.0, true)
+		draw_arc(pos, _pointer_radius(), 0.0, TAU, 72, Color(1.0, 1.0, 1.0, alpha), 4.0 * _layout_scale(), true)
 
 
 func _with_alpha(color: Color, alpha: float) -> Color:

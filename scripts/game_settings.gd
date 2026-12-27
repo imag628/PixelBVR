@@ -53,7 +53,7 @@ static func load_settings() -> void:
 	if _loaded:
 		return
 	_loaded = true
-	var android_default_touch := OS.has_feature("android") or OS.get_name() == "Android" or OS.get_cmdline_user_args().has("--android-preview")
+	var android_default_touch := AndroidLayout.is_android_layout()
 	master_volume = 1.0
 	fullscreen = false
 	touch_mode = android_default_touch
@@ -67,6 +67,10 @@ static func load_settings() -> void:
 		fullscreen = bool(user_cfg.get_value("video", "fullscreen", false))
 		touch_mode = bool(user_cfg.get_value("controls", "touch_mode", android_default_touch))
 		last_classic_1v1_difficulty_index = clampi(int(user_cfg.get_value("gameplay", "last_classic_1v1_difficulty", 1)), 0, 3)
+	if AndroidLayout.is_preview_runtime():
+		# The Windows preview build exists to show the Android touch layout;
+		# always enable Touch Mode there even if the PC save has it disabled.
+		touch_mode = true
 	var key_path := GamePaths.keybindings_path()
 	var key_cfg := ConfigFile.new()
 	var key_ok := key_cfg.load(key_path) == OK

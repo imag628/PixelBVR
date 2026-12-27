@@ -284,7 +284,7 @@ func _visible_item_indices() -> Array:
 
 
 func _is_android_early_layout() -> bool:
-	return OS.has_feature("android") or OS.get_name() == "Android" or OS.get_cmdline_user_args().has("--android-preview")
+	return AndroidLayout.is_android_layout()
 
 
 func _active_indices() -> Array:

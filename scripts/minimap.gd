@@ -22,6 +22,7 @@ var _player: Node2D
 var _radar: Node2D
 var _tracker: Node
 var _missile_manager: Node
+var _marker_scale: float = 1.0
 
 ## 5x5 white asterisk for friendly missiles, always screen-upright.
 const FRIENDLY_MISSILE_STAR := [
@@ -34,6 +35,13 @@ const FRIENDLY_MISSILE_STAR := [
 
 
 func _ready() -> void:
+	if AndroidLayout.is_android_layout():
+		size = Vector2(560.0, 560.0)
+		border_width_px *= 2
+		_marker_scale = 1.25
+		triangle_height_px *= _marker_scale
+		triangle_line_width_px *= _marker_scale
+		radar_line_width_px *= _marker_scale
 	_player = get_node_or_null(player_path) as Node2D
 	if _player == null:
 		push_warning("Minimap: player node not found at %s" % str(player_path))
@@ -84,9 +92,9 @@ func _draw_enemy_marker(inner: Rect2, white: Color) -> void:
 			return
 		color = Color(1.0, 1.0, 1.0, alpha)
 	var center := _world_to_minimap(snapshot["position"], inner)
-	var half := 6.0
-	draw_line(center - Vector2(half, 0.0), center + Vector2(half, 0.0), color, 2.0, false)
-	draw_line(center - Vector2(0.0, half), center + Vector2(0.0, half), color, 2.0, false)
+	var half := 6.0 * _marker_scale
+	draw_line(center - Vector2(half, 0.0), center + Vector2(half, 0.0), color, 2.0 * _marker_scale, false)
+	draw_line(center - Vector2(0.0, half), center + Vector2(0.0, half), color, 2.0 * _marker_scale, false)
 
 
 func _draw_friendly_missiles(inner: Rect2) -> void:
@@ -98,12 +106,12 @@ func _draw_friendly_missiles(inner: Rect2) -> void:
 
 
 func _draw_missile_star(center: Vector2, color: Color) -> void:
-	var origin := (center - Vector2(2.0, 2.0)).round()
+	var origin := (center - Vector2(2.0, 2.0) * _marker_scale).round()
 	for row in range(FRIENDLY_MISSILE_STAR.size()):
 		var bits: String = FRIENDLY_MISSILE_STAR[row]
 		for col in range(bits.length()):
 			if bits[col] == "#":
-				draw_rect(Rect2(origin + Vector2(col, row), Vector2.ONE), color)
+				draw_rect(Rect2(origin + Vector2(col, row) * _marker_scale, Vector2.ONE * _marker_scale), color)
 
 
 func _draw_radar_wedge(inner: Rect2, white: Color) -> void:
