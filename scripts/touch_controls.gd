@@ -6,10 +6,11 @@ extends Control
 ##   * every other finger can independently press the floating buttons;
 ##   * touch indices are tracked per finger, so holding FIRE while steering or
 ##     holding THROTTLE + with another finger works simultaneously.
-## Layout is anchored to the BattleView rectangle (logical 2560×1440 canvas):
-##   left-bottom: THROTTLE UP / THROTTLE DOWN (rounded rectangles with arrows)
-##   right-bottom: large circular FIRE, surrounded by CHAFF, SWITCH, RELOAD
-##   right-top: PAUSE button.
+## Layout is anchored to the full screen (logical 2560×1440 canvas):
+##   screen bottom-left: THROTTLE UP / THROTTLE DOWN (enlarged rounded buttons)
+##   right of throttle: RELOAD / SWITCH / CHAFF stacked vertically
+##   screen bottom-right: large circular FIRE
+##   screen top-right: enlarged PAUSE button.
 ## All button fills are very transparent so the battlefield remains visible.
 ## Pressing a control dims it (fade) smoothly; releasing restores it. A steering
 ## touch shows a white ring pointer at the touch point, follows drags, and fades
@@ -25,9 +26,19 @@ const IDLE_FILL := Color(0.0, 0.0, 0.0, 0.08)
 const IDLE_BORDER := Color(0.90, 0.93, 0.97, 0.86)
 const PRESSED_FILL := Color(0.80, 0.87, 0.96, 0.20)
 const PRESSED_BORDER := Color(1.0, 1.0, 1.0, 1.0)
-const FIRE_RADIUS := 105.0
+const FIRE_RADIUS := 150.0
 const TOUCH_TARGET_DEADZONE_PX := 24.0
-const THROTTLE_SIZE := Vector2(160.0, 108.0)
+const THROTTLE_SIZE := Vector2(220.0, 164.0)
+const FUNCTION_SIZE := Vector2(256.0, 112.0)
+const PAUSE_SIZE := Vector2(216.0, 116.0)
+const LAYOUT_LEFT_MARGIN := 40.0
+const LAYOUT_BOTTOM_MARGIN := 64.0
+const THROTTLE_GAP := 24.0
+const FUNCTION_GAP := 16.0
+const CLUSTER_GAP := 24.0
+const FIRE_SCREEN_MARGIN := 64.0
+const PAUSE_TOP_MARGIN := 56.0
+const PAUSE_RIGHT_MARGIN := 56.0
 ## Pressed controls fade to this opacity; release returns smoothly to 1.0.
 const PRESSED_FADE_TARGET := 0.38
 const PRESSED_FADE_SPEED := 6.0
@@ -152,24 +163,32 @@ func _release_all() -> void:
 func _battle_rect() -> Rect2:
 	if _battle_view != null:
 		return _battle_view.get_global_rect()
-	return Rect2(544.0, 32.0, 1984.0, 1376.0)
+	return Rect2(0.0, 0.0, 2560.0, 1440.0)
+
+
+func _screen_rect() -> Rect2:
+	if size.x > 0.0 and size.y > 0.0:
+		return Rect2(Vector2.ZERO, size)
+	return get_viewport_rect()
 
 
 func _fire_center() -> Vector2:
-	var rect := _battle_rect()
-	return Vector2(rect.end.x - 200.0, rect.end.y - 180.0)
+	var rect := _screen_rect()
+	return rect.end - Vector2(FIRE_SCREEN_MARGIN + FIRE_RADIUS, FIRE_SCREEN_MARGIN + FIRE_RADIUS)
 
 
 func _button_rects() -> Dictionary:
-	var rect := _battle_rect()
-	var fire := _fire_center()
+	var rect := _screen_rect()
+	var bottom := rect.end.y - LAYOUT_BOTTOM_MARGIN
+	var left := rect.position.x + LAYOUT_LEFT_MARGIN
+	var function_x := left + THROTTLE_SIZE.x + CLUSTER_GAP
 	return {
-		"throttle_up": Rect2(rect.position.x + 72.0, rect.end.y - 300.0, THROTTLE_SIZE.x, THROTTLE_SIZE.y),
-		"throttle_down": Rect2(rect.position.x + 72.0, rect.end.y - 174.0, THROTTLE_SIZE.x, THROTTLE_SIZE.y),
-		"chaff": Rect2(fire.x - 355.0, fire.y - 41.0, 210.0, 82.0),
-		"switch_weapon": Rect2(fire.x - 325.0, fire.y - 156.0, 210.0, 82.0),
-		"reload": Rect2(fire.x - 235.0, fire.y - 281.0, 210.0, 82.0),
-		"pause": Rect2(rect.end.x - 200.0, rect.position.y + 42.0, 156.0, 84.0),
+		"throttle_up": Rect2(left, bottom - THROTTLE_SIZE.y * 2.0 - THROTTLE_GAP, THROTTLE_SIZE.x, THROTTLE_SIZE.y),
+		"throttle_down": Rect2(left, bottom - THROTTLE_SIZE.y, THROTTLE_SIZE.x, THROTTLE_SIZE.y),
+		"chaff": Rect2(function_x, bottom - FUNCTION_SIZE.y, FUNCTION_SIZE.x, FUNCTION_SIZE.y),
+		"switch_weapon": Rect2(function_x, bottom - FUNCTION_SIZE.y * 2.0 - FUNCTION_GAP, FUNCTION_SIZE.x, FUNCTION_SIZE.y),
+		"reload": Rect2(function_x, bottom - FUNCTION_SIZE.y * 3.0 - FUNCTION_GAP * 2.0, FUNCTION_SIZE.x, FUNCTION_SIZE.y),
+		"pause": Rect2(rect.end.x - PAUSE_RIGHT_MARGIN - PAUSE_SIZE.x, rect.position.y + PAUSE_TOP_MARGIN, PAUSE_SIZE.x, PAUSE_SIZE.y),
 	}
 
 
@@ -389,14 +408,14 @@ func _button_fade(button_id: String) -> float:
 	return clampf(float(_button_fades.get(button_id, 1.0)), 0.0, 1.0)
 
 
-func _button_style(pressed: bool, fade: float) -> StyleBoxFlat:
+func _button_style(pressed: bool, fade: float, corner_radius: int = 34) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	var fill := PRESSED_FILL if pressed else IDLE_FILL
 	var border := PRESSED_BORDER if pressed else IDLE_BORDER
 	style.bg_color = Color(fill.r, fill.g, fill.b, fill.a * fade)
 	style.border_color = Color(border.r, border.g, border.b, border.a * fade)
-	style.set_border_width_all(3)
-	style.set_corner_radius_all(28)
+	style.set_border_width_all(4)
+	style.set_corner_radius_all(corner_radius)
 	return style
 
 
@@ -404,15 +423,19 @@ func _draw() -> void:
 	if not _active:
 		return
 	var rects := _button_rects()
-	for button_id in ["throttle_up", "throttle_down", "chaff", "switch_weapon", "reload", "pause"]:
+	for button_id in ["throttle_up", "throttle_down"]:
+		var throttle_rect: Rect2 = rects[button_id]
+		var throttle_fade := _button_fade(button_id)
+		draw_style_box(_button_style(_is_button_held(button_id), throttle_fade, 40), throttle_rect)
+	for button_id in ["chaff", "switch_weapon", "reload", "pause"]:
 		var rect: Rect2 = rects[button_id]
 		var fade := _button_fade(button_id)
-		draw_style_box(_button_style(_is_button_held(button_id), fade), rect)
+		draw_style_box(_button_style(_is_button_held(button_id), fade, 34), rect)
 	_draw_throttle_arrow(rects["throttle_up"], true, _button_fade("throttle_up"))
 	_draw_throttle_arrow(rects["throttle_down"], false, _button_fade("throttle_down"))
-	_draw_centered_text("CHAFF", rects["chaff"], 4.5, _with_alpha(WHITE, _button_fade("chaff")))
-	_draw_centered_text("SWITCH", rects["switch_weapon"], 4.5, _with_alpha(WHITE, _button_fade("switch_weapon")))
-	_draw_centered_text("RELOAD", rects["reload"], 4.5, _with_alpha(WHITE, _button_fade("reload")))
+	_draw_centered_text("CHAFF", rects["chaff"], 6.0, _with_alpha(WHITE, _button_fade("chaff")))
+	_draw_centered_text("SWITCH", rects["switch_weapon"], 6.0, _with_alpha(WHITE, _button_fade("switch_weapon")))
+	_draw_centered_text("RELOAD", rects["reload"], 6.0, _with_alpha(WHITE, _button_fade("reload")))
 	_draw_pause_icon(rects["pause"], _button_fade("pause"))
 	# Large transparent circular FIRE button.
 	var center := _fire_center()
@@ -421,9 +444,9 @@ func _draw() -> void:
 	var fire_fill := PRESSED_FILL if fire_pressed else IDLE_FILL
 	var fire_border := PRESSED_BORDER if fire_pressed else IDLE_BORDER
 	draw_circle(center, FIRE_RADIUS, Color(fire_fill.r, fire_fill.g, fire_fill.b, fire_fill.a * fire_fade))
-	draw_arc(center, FIRE_RADIUS, 0.0, TAU, 96, Color(fire_border.r, fire_border.g, fire_border.b, fire_border.a * fire_fade), 4.0, true)
+	draw_arc(center, FIRE_RADIUS, 0.0, TAU, 128, Color(fire_border.r, fire_border.g, fire_border.b, fire_border.a * fire_fade), 5.0, true)
 	var fire_rect := Rect2(center - Vector2(FIRE_RADIUS, FIRE_RADIUS), Vector2(FIRE_RADIUS * 2.0, FIRE_RADIUS * 2.0))
-	_draw_centered_text("FIRE", fire_rect, 6.0, _with_alpha(WHITE, fire_fade))
+	_draw_centered_text("FIRE", fire_rect, 8.0, _with_alpha(WHITE, fire_fade))
 	# White steering pointers: transparent interior; follow drags; fade on release.
 	for pointer in _pointers:
 		var alpha := clampf(float(pointer.get("alpha", 1.0)), 0.0, 1.0)
@@ -442,25 +465,25 @@ func _draw_throttle_arrow(rect: Rect2, up: bool, fade: float) -> void:
 	var center := rect.position + rect.size * 0.5
 	if up:
 		draw_colored_polygon(PackedVector2Array([
-			Vector2(center.x, center.y - 30.0),
-			Vector2(center.x - 28.0, center.y - 2.0),
-			Vector2(center.x + 28.0, center.y - 2.0),
+			Vector2(center.x, center.y - 40.0),
+			Vector2(center.x - 40.0, center.y - 2.0),
+			Vector2(center.x + 40.0, center.y - 2.0),
 		]), color)
-		draw_rect(Rect2(center.x - 8.0, center.y - 2.0, 16.0, 28.0), color)
+		draw_rect(Rect2(center.x - 12.0, center.y - 2.0, 24.0, 40.0), color)
 	else:
 		draw_colored_polygon(PackedVector2Array([
-			Vector2(center.x, center.y + 30.0),
-			Vector2(center.x - 28.0, center.y + 2.0),
-			Vector2(center.x + 28.0, center.y + 2.0),
+			Vector2(center.x, center.y + 40.0),
+			Vector2(center.x - 40.0, center.y + 2.0),
+			Vector2(center.x + 40.0, center.y + 2.0),
 		]), color)
-		draw_rect(Rect2(center.x - 8.0, center.y - 26.0, 16.0, 28.0), color)
+		draw_rect(Rect2(center.x - 12.0, center.y - 38.0, 24.0, 40.0), color)
 
 
 func _draw_pause_icon(rect: Rect2, fade: float) -> void:
 	var color := _with_alpha(WHITE, fade)
 	var center := rect.position + rect.size * 0.5
-	draw_rect(Rect2(center.x - 17.0, center.y - 20.0, 12.0, 40.0), color)
-	draw_rect(Rect2(center.x + 5.0, center.y - 20.0, 12.0, 40.0), color)
+	draw_rect(Rect2(center.x - 27.0, center.y - 29.0, 18.0, 58.0), color)
+	draw_rect(Rect2(center.x + 9.0, center.y - 29.0, 18.0, 58.0), color)
 
 
 func _text_width(text: String, pixel_scale: float) -> float:
