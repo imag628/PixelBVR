@@ -12,6 +12,14 @@ PixelBVR 手动修改 JSON 配置说明
 - id 为只读字段，不能在 CONFIG 页修改；数值超出允许范围或格式错误会标红并拒绝 APPLY。
 - 以下手动编辑 JSON 的说明仍然适用；手动改完文件后仍需完全退出并重新启动游戏才会生效。
 
+官方 / 自定义配置
+------------------
+- 游戏内置 `official/aircraft.json` 与 `official/missiles.json` 是只读的官方预设，供官方联机/LAN规则使用；本地 `config/` 用于单机自由编辑。
+- Aircrafts 页面每个条目显示 OFFICIAL（官方）或 CUSTOM（自定义）。官方条目进入 CONFIG 后全部字段只读，右下按钮为 COPY AS CUSTOM：点击它（或在 CONFIG 页按 C）会复制为新的自定义条目并进入编辑。
+- 复制出的 ID 自动加 `_custom` 后缀（重名时递增 `_custom_2` 等），显示名自动追加 CUSTOM，写入本地 `config/`，原官方条目不受影响。
+- 自定义条目可正常编辑数值并点击 APPLY 保存。修改官方条目的战斗数值后，该本地条目会显示为 CUSTOM；仅修改 description / display_name / visual 不影响战斗数值判定，仍显示为官方。
+- 之后的 LAN / 官方联机只读取内置 official 数据，不会读取或信任本地自定义修改。
+
 文件位置
 --------
 - config/aircraft.json  ：飞机飞行性能、导弹携带数量、机炮、雷达、RWR、箔条

@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "aircraft": [
+    {
+      "id": "f35a_current",
+      "display_name": "F-35A",
+      "description": "当前版本玩家使用的单发隐身战斗机原型",
+      "visual": {
+        "aircraft_sprite": "res://assets/sprites/player_f35.png",
+        "exhaust_sprite": "res://assets/sprites/player_f35_exhaust.png",
+        "afterburner_trail_rate": 15.0
+      },
+      "flight": {
+        "empty_ab_acceleration_kmh_s": 47.63375,
+        "dry_top_speed_kmh": 1100.0,
+        "ab_top_speed_kmh": 1500.0,
+        "max_g": 9.0,
+        "lift_corner_speed_kmh": 606.8,
+        "low_speed_turn_rate_cap_deg_s": 30.0,
+        "full_turn_extra_drag": 2.515625,
+        "deep_stall_speed_kmh": 280.0,
+        "steer_rate_per_s": 2.0
+      },
+      "loadout": {
+        "max_missile_count": 6,
+        "missile_id": "aim_120d",
+        "full_load_mass_increase": 0.10,
+        "full_load_ab_top_speed_kmh": 1400.0
+      },
+      "defense": {
+        "cannon_max_hits": 5,
+        "cannon_reset_seconds": 5.0
+      },
+      "cannon": {
+        "fire_rate_per_second": 12.0,
+        "max_ammo": 100,
+        "burst_duration_seconds": 2.0,
+        "full_cool_seconds": 3.0,
+        "reload_seconds": 10.0,
+        "muzzle_speed_kmh": 3600.0,
+        "bullet_lifetime_seconds": 2.5
+      },
+      "radar": {
+        "search_range_km": 40.0,
+        "search_half_angle_deg": 60.0
+      },
+      "rwr": {
+        "enemy_tracking_warning_half_angle_deg": 90.0
+      },
+      "countermeasures": {
+        "chaff_charges": 20,
+        "chaff_replenish_seconds": 6.0
+      }
+    }
+  ]
+}

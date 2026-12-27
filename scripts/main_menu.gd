@@ -78,6 +78,8 @@ const AIRCRAFTS_ITEM_H := 128.0
 const AIRCRAFTS_ITEM_GAP := 24.0
 const AIRCRAFTS_ITEM_STRIDE := AIRCRAFTS_ITEM_H + AIRCRAFTS_ITEM_GAP
 const AIRCRAFTS_NAME_PAD_X := 44.0
+const AIRCRAFTS_BADGE_SCALE := 3.0
+const AIRCRAFTS_BADGE_GAP := 36.0
 const AIRCRAFTS_WHEEL_STEP := 110.0
 const AIRCRAFTS_BACK_RECT := Rect2(440.0, 1268.0, 520.0, 88.0)
 ## CONFIG editor: two-line parameter rows on the left, right-aligned value boxes.
@@ -168,6 +170,7 @@ var _aircrafts_drag_moved: bool = false
 var _aircrafts_back_hover: bool = false
 var _config_list: int = 0
 var _config_item_id: String = ""
+var _config_official: bool = false
 var _config_entries: Array[Dictionary] = []
 var _config_selected_index: int = 0
 var _config_scroll: float = 0.0
@@ -401,6 +404,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_config_select_index(_config_entries.size() - 1)
 			elif key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_SPACE:
 				_config_activate_selected()
+			elif key == KEY_C and _config_official:
+				_config_copy_official_to_custom()
 			get_viewport().set_input_as_handled()
 			return
 		if _page == Page.SOLO:
@@ -603,6 +608,14 @@ func _aircrafts_display_name(list: int, index: int) -> String:
 	return display_name
 
 
+func _aircrafts_is_official(list: int, index: int) -> bool:
+	var ids: Array = GameConfig.get_aircraft_ids() if list == 0 else GameConfig.get_missile_ids()
+	if index < 0 or index >= ids.size():
+		return false
+	var item_id := str(ids[index])
+	return GameConfig.is_official_aircraft(item_id) if list == 0 else GameConfig.is_official_missile(item_id)
+
+
 func _aircrafts_view_rect(list: int) -> Rect2:
 	return Rect2(AIRCRAFTS_LEFT_X if list == 0 else AIRCRAFTS_RIGHT_X, AIRCRAFTS_VIEW_TOP, AIRCRAFTS_COL_W, AIRCRAFTS_VIEW_H)
 
@@ -802,6 +815,7 @@ func _enter_config_page(list: int, item_id: String) -> void:
 	var item: Dictionary = GameConfig.get_aircraft(item_id) if list == 0 else GameConfig.get_missile(item_id)
 	_config_list = list
 	_config_item_id = item_id
+	_config_official = GameConfig.is_official_aircraft(item_id) if list == 0 else GameConfig.is_official_missile(item_id)
 	_config_entries = ConfigEditor.build_entries(list, item)
 	_config_selected_index = 0
 	_config_scroll = 0.0
@@ -890,7 +904,8 @@ func _config_display_name() -> String:
 
 func _config_subtitle() -> String:
 	var type_name := "AIRCRAFT" if _config_list == 0 else "MISSILE"
-	return "%s   /   %s   /   %d PARAMETERS" % [type_name, _config_item_id, _config_entries.size()]
+	var kind_name := "OFFICIAL" if _config_official else "CUSTOM"
+	return "%s   /   %s   /   %d PARAMETERS   /   %s" % [type_name, _config_item_id, _config_entries.size(), kind_name]
 
 
 func _config_revalidate() -> Dictionary:
@@ -931,6 +946,10 @@ func _config_begin_edit(index: int) -> void:
 	_config_selected_index = index
 	_config_status_text = ""
 	_config_status_error = false
+	if _config_official:
+		_config_status_text = "OFFICIAL PRESET IS READ ONLY - COPY AS CUSTOM TO EDIT"
+		queue_redraw()
+		return
 	if kind == "readonly":
 		_config_status_text = "ID IS READ ONLY"
 		queue_redraw()
@@ -970,6 +989,9 @@ func _config_exit_discard() -> void:
 
 
 func _config_apply() -> void:
+	if _config_official:
+		_config_copy_official_to_custom()
+		return
 	if _config_editing_index >= 0:
 		_config_commit_edit()
 	var result := ConfigEditor.apply(_config_list, _config_item_id, _config_entries)
@@ -992,6 +1014,22 @@ func _config_apply() -> void:
 	else:
 		_config_status_text = str(result.get("message", "NO CHANGES"))
 		_config_status_error = false
+	queue_redraw()
+
+
+func _config_copy_official_to_custom() -> void:
+	if not _config_official:
+		return
+	var result := ConfigEditor.copy_official_as_custom(_config_list, _config_item_id)
+	if not bool(result.get("ok", false)):
+		_config_status_text = str(result.get("message", "COPY FAILED"))
+		_config_status_error = true
+		queue_redraw()
+		return
+	var new_id := str(result.get("id", ""))
+	_enter_config_page(_config_list, new_id)
+	_config_status_text = "CUSTOM COPY CREATED - EDIT AND APPLY"
+	_config_status_error = false
 	queue_redraw()
 
 
@@ -1644,13 +1682,20 @@ func _draw_keybindings_page() -> void:
 
 func _draw_aircrafts_name(list: int, index: int, rect: Rect2, color: Color) -> void:
 	var text := _aircrafts_display_name(list, index)
+	var x := rect.position.x + AIRCRAFTS_NAME_PAD_X
+	var official := _aircrafts_is_official(list, index)
+	var badge_text := "OFFICIAL" if official else "CUSTOM"
+	var badge_width := UiFont.text_width(badge_text, AIRCRAFTS_BADGE_SCALE)
+	var badge_x := rect.end.x - AIRCRAFTS_NAME_PAD_X - badge_width
+	var badge_y := rect.position.y + (rect.size.y - UiFont.pixel_height(AIRCRAFTS_BADGE_SCALE)) * 0.5
+	var badge_color := Color(0.72, 0.90, 0.78, 1.0) if official else Color(1.0, 0.77, 0.42, 1.0)
+	UiFont.draw_top_left(self, badge_text, Vector2(badge_x, badge_y), AIRCRAFTS_BADGE_SCALE, badge_color)
 	if text.is_empty():
 		return
-	var x := rect.position.x + AIRCRAFTS_NAME_PAD_X
-	var available_width := rect.size.x - AIRCRAFTS_NAME_PAD_X * 2.0
+	var available_width := badge_x - x - AIRCRAFTS_BADGE_GAP
 	# Fusion A+B: 8px Latin is primary, 10px Chinese switches in via fallback.
 	# Start at the approved menu/list size 40 (pixel_scale 8); shrink in small
-	# steps if a future configured name is too long for the box.
+	# steps if a future configured name is too long for the remaining space.
 	var pixel_scale := 8.0
 	while pixel_scale > 3.0 and UiFont.text_width(text, pixel_scale) > available_width:
 		pixel_scale -= 0.2
@@ -1770,6 +1815,7 @@ func _draw_config_row(index: int, view: Rect2) -> void:
 	var heading_color := Color(0.64, 0.70, 0.78, 1.0)
 	var entry: Dictionary = _config_entries[index]
 	var selected := index == _config_selected_index
+	var official := _config_official
 	if selected:
 		draw_rect(row, Color(0.06, 0.07, 0.09, 1.0), true)
 	draw_line(Vector2(CONFIG_VIEW_X, row.end.y - 1.0), Vector2(CONFIG_VIEW_X + CONFIG_VIEW_W, row.end.y - 1.0), Color(0.14, 0.16, 0.19, 1.0), 1.0, false)
@@ -1783,7 +1829,9 @@ func _draw_config_row(index: int, view: Rect2) -> void:
 	var kind := str(entry.get("kind", "float"))
 	var border := Color(0.45, 0.48, 0.54, 1.0)
 	var border_width := 2.0
-	if not error_text.is_empty():
+	if official:
+		border = Color(0.32, 0.35, 0.40, 1.0)
+	elif not error_text.is_empty():
 		border = GamePalette.BRIGHT_RED
 		border_width = 3.0
 	elif selected:
@@ -1800,8 +1848,8 @@ func _draw_config_row(index: int, view: Rect2) -> void:
 	var max_value_width := box.size.x - 40.0
 	while value_scale > 2.2 and UiFont.text_width(value_text, value_scale) > max_value_width:
 		value_scale -= 0.1
-	var value_color := white if selected and kind != "readonly" else light
-	if kind == "readonly":
+	var value_color := white if selected and kind != "readonly" and not official else light
+	if kind == "readonly" or official:
 		value_color = Color(0.58, 0.62, 0.68, 1.0)
 	if not error_text.is_empty():
 		value_color = Color(1.0, 0.72, 0.72, 1.0)
@@ -1836,7 +1884,9 @@ func _draw_config_page() -> void:
 		var scroll_t := clampf(_config_scroll / max_scroll, 0.0, 1.0)
 		draw_rect(Rect2(track_x, CONFIG_VIEW_TOP + scroll_t * (CONFIG_VIEW_H - thumb_height), 8.0, thumb_height), light, true)
 	_draw_config_button(CONFIG_BACK_RECT, "BACK", _config_back_hover, light)
-	_draw_config_button(CONFIG_APPLY_RECT, "APPLY", _config_apply_hover, white if ConfigEditor.has_changes(_config_entries) else light)
+	var action_label := "COPY AS CUSTOM" if _config_official else "APPLY"
+	var action_color := white if (_config_official or ConfigEditor.has_changes(_config_entries)) else light
+	_draw_config_button(CONFIG_APPLY_RECT, action_label, _config_apply_hover, action_color)
 	var status := _config_status_text
 	var status_color := GamePalette.BRIGHT_RED if _config_status_error else Color(0.72, 0.90, 0.78, 1.0)
 	if status.is_empty() and _config_editing_index >= 0:
@@ -1845,6 +1895,9 @@ func _draw_config_page() -> void:
 	elif status.is_empty() and ConfigEditor.has_changes(_config_entries):
 		status = "UNSAVED CHANGES - CLICK APPLY"
 		status_color = Color(1.0, 0.77, 0.42, 1.0)
+	elif status.is_empty() and _config_official:
+		status = "OFFICIAL PRESET - READ ONLY"
+		status_color = Color(0.72, 0.90, 0.78, 1.0)
 	if not status.is_empty():
 		var status_x := CONFIG_BACK_RECT.end.x + 40.0
 		var available_width := CONFIG_APPLY_RECT.position.x - 40.0 - status_x

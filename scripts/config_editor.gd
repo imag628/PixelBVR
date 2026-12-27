@@ -4,9 +4,10 @@ extends RefCounted
 ## Field metadata, draft validation and file persistence for the CONFIG editor.
 ## All numeric leaves of the selected aircraft/missile JSON entry are listed in
 ## JSON order. `id` is shown read-only (renaming it would break references and
-## required default ids). Apply writes only the selected entry back to the
-## external user config file and reloads GameConfig; leaving without Apply never
-## touches the file.
+## required default ids). Apply writes only the selected custom entry back to
+## the external user config file and reloads GameConfig; leaving without Apply
+## never touches the file. Official presets are read-only and can be copied to
+## a new custom entry instead.
 
 const AIRCRAFT_META := {
 	"id": {"kind": "readonly", "desc": "唯一标识符（只读）"},
@@ -251,6 +252,8 @@ static func _set_nested(target: Dictionary, parts: PackedStringArray, value: Var
 ## then hot-reloads GameConfig. If the reload reports errors the original file
 ## text is restored and the operation is reported as failed.
 static func apply(list: int, item_id: String, entries: Array[Dictionary]) -> Dictionary:
+	if _entry_is_official(list, item_id):
+		return {"ok": false, "message": "OFFICIAL PRESET IS READ ONLY", "index": -1, "changed": false}
 	var validation := validate_all(list, entries)
 	if not bool(validation.get("ok", false)):
 		return {"ok": false, "message": str(validation.get("message", "INVALID INPUT")), "index": int(validation.get("index", -1)), "changed": false}
@@ -293,3 +296,66 @@ static func apply(list: int, item_id: String, entries: Array[Dictionary]) -> Dic
 		GameConfig.reload()
 		return {"ok": false, "message": "REJECTED BY CONFIG LOADER - RESTORED", "index": -1, "changed": false}
 	return {"ok": true, "message": "APPLIED", "index": -1, "changed": true}
+
+
+static func _entry_is_official(list: int, item_id: String) -> bool:
+	return GameConfig.is_official_aircraft(item_id) if list == 0 else GameConfig.is_official_missile(item_id)
+
+
+## Copies an unchanged official preset to a new custom entry appended to the
+## local config file. Existing local entries and their user-edited descriptive
+## fields are preserved. Returns {ok, id, message}.
+static func copy_official_as_custom(list: int, source_id: String) -> Dictionary:
+	if not _entry_is_official(list, source_id):
+		return {"ok": false, "id": "", "message": "NOT AN OFFICIAL PRESET"}
+	var path := GameConfig.get_aircraft_path() if list == 0 else GameConfig.get_missile_path()
+	var original_text := FileAccess.get_file_as_string(path)
+	if original_text.is_empty():
+		return {"ok": false, "id": "", "message": "CONFIG FILE UNREADABLE"}
+	var parsed: Variant = JSON.parse_string(original_text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {"ok": false, "id": "", "message": "CONFIG FILE NOT JSON"}
+	var document := parsed as Dictionary
+	var collection_key := "aircraft" if list == 0 else "missiles"
+	var items: Variant = document.get(collection_key, null)
+	if typeof(items) != TYPE_ARRAY:
+		return {"ok": false, "id": "", "message": "CONFIG ENTRY ARRAY MISSING"}
+	var existing_ids: Dictionary = {}
+	for raw_item in (items as Array):
+		if typeof(raw_item) == TYPE_DICTIONARY:
+			existing_ids[str((raw_item as Dictionary).get("id", ""))] = true
+	var new_id := source_id + "_custom"
+	var suffix := 2
+	while existing_ids.has(new_id) or _official_id_exists(list, new_id):
+		new_id = "%s_custom_%d" % [source_id, suffix]
+		suffix += 1
+	var base: Dictionary = GameConfig.get_aircraft(source_id) if list == 0 else GameConfig.get_missile(source_id)
+	if base.is_empty():
+		base = GameConfig.get_official_aircraft(source_id) if list == 0 else GameConfig.get_official_missile(source_id)
+	var new_entry := base.duplicate(true)
+	new_entry["id"] = new_id
+	var display := str(new_entry.get("display_name", "")).strip_edges()
+	if display.is_empty():
+		display = source_id
+	new_entry["display_name"] = display + " CUSTOM"
+	(items as Array).append(new_entry)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return {"ok": false, "id": "", "message": "CANNOT WRITE CONFIG"}
+	file.store_string(JSON.stringify(document, "\t", false, true) + "\n")
+	file.close()
+	GameConfig.reload()
+	if not GameConfig.get_errors().is_empty():
+		var restore := FileAccess.open(path, FileAccess.WRITE)
+		if restore != null:
+			restore.store_string(original_text)
+			restore.close()
+		GameConfig.reload()
+		return {"ok": false, "id": "", "message": "REJECTED BY CONFIG LOADER - RESTORED"}
+	return {"ok": true, "id": new_id, "message": "CUSTOM COPY CREATED"}
+
+
+static func _official_id_exists(list: int, item_id: String) -> bool:
+	if list == 0:
+		return not GameConfig.get_official_aircraft(item_id).is_empty()
+	return not GameConfig.get_official_missile(item_id).is_empty()

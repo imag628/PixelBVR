@@ -25,6 +25,8 @@ static var ai_vs_ai_mode: bool = false
 
 const BUNDLED_AIRCRAFT_PATH := "res://config/aircraft.json"
 const BUNDLED_MISSILE_PATH := "res://config/missiles.json"
+const OFFICIAL_AIRCRAFT_PATH := "res://official/aircraft.json"
+const OFFICIAL_MISSILE_PATH := "res://official/missiles.json"
 const CONFIG_ERROR_REPORT_NAME := "config_errors.txt"
 const EXPECTED_SCHEMA_VERSION := 1
 const DEFAULT_AIRCRAFT_ID := "f35a_current"
@@ -51,6 +53,8 @@ const DEEP_STALL_SHAKE_HZ := 16.0
 
 static var _aircraft: Dictionary = {}
 static var _missiles: Dictionary = {}
+static var _official_aircraft: Dictionary = {}
+static var _official_missiles: Dictionary = {}
 static var _loaded: bool = false
 static var _errors: Array[String] = []
 static var _using_bundled_fallback: bool = false
@@ -61,6 +65,8 @@ static var _missile_path: String = ""
 static func reload() -> void:
 	_aircraft.clear()
 	_missiles.clear()
+	_official_aircraft.clear()
+	_official_missiles.clear()
 	_errors.clear()
 	_using_bundled_fallback = false
 	var config_dir := GamePaths.user_config_dir()
@@ -73,10 +79,24 @@ static func reload() -> void:
 	var missile_created := _ensure_external_config(_missile_path, BUNDLED_MISSILE_PATH)
 	_read_with_fallback(_aircraft_path, "aircraft", _aircraft, aircraft_created)
 	_read_with_fallback(_missile_path, "missiles", _missiles, missile_created)
+	_load_official_configs()
 	_loaded = true
 	_write_error_report()
 	for message in _errors:
 		push_error("GameConfig: " + message)
+
+
+## Official data is always read from the bundled read-only snapshot. It is
+## separate from the editable singleplayer copy so LAN/online rules never use
+## a player's local modifications.
+static func _load_official_configs() -> void:
+	var official_errors: Array[String] = []
+	_read_entries(OFFICIAL_AIRCRAFT_PATH, "aircraft", _official_aircraft, official_errors)
+	_validate_entries("aircraft", _official_aircraft, official_errors)
+	_read_entries(OFFICIAL_MISSILE_PATH, "missiles", _official_missiles, official_errors)
+	_validate_entries("missiles", _official_missiles, official_errors)
+	for message in official_errors:
+		_errors.append("official config: %s" % message)
 
 
 static func _ensure_loaded() -> void:
@@ -224,6 +244,54 @@ static func get_aircraft_ids() -> Array:
 static func get_missile_ids() -> Array:
 	_ensure_loaded()
 	return _missiles.keys()
+
+
+## Read-only official roster used by LAN/online mode and for official badges.
+static func get_official_aircraft_ids() -> Array:
+	_ensure_loaded()
+	return _official_aircraft.keys()
+
+
+static func get_official_missile_ids() -> Array:
+	_ensure_loaded()
+	return _official_missiles.keys()
+
+
+static func get_official_aircraft(id: String) -> Dictionary:
+	_ensure_loaded()
+	return (_official_aircraft.get(id, {}) as Dictionary).duplicate(true)
+
+
+static func get_official_missile(id: String) -> Dictionary:
+	_ensure_loaded()
+	return (_official_missiles.get(id, {}) as Dictionary).duplicate(true)
+
+
+## True when the local entry is an unmodified official preset for combat
+## purposes. Purely descriptive/cosmetic top-level fields do not change the
+## classification; any gameplay value difference makes the local entry custom.
+static func is_official_aircraft(id: String) -> bool:
+	_ensure_loaded()
+	if not _official_aircraft.has(id) or not _aircraft.has(id):
+		return false
+	return _matches_official(_official_aircraft[id], _aircraft[id])
+
+
+static func is_official_missile(id: String) -> bool:
+	_ensure_loaded()
+	if not _official_missiles.has(id) or not _missiles.has(id):
+		return false
+	return _matches_official(_official_missiles[id], _missiles[id])
+
+
+static func _matches_official(official_entry: Dictionary, local_entry: Dictionary) -> bool:
+	var official_copy := official_entry.duplicate(true)
+	var local_copy := local_entry.duplicate(true)
+	for key in ["description", "display_name", "visual"]:
+		official_copy.erase(key)
+		local_copy.erase(key)
+	# sort_keys=true gives a stable comparison regardless of JSON key order.
+	return JSON.stringify(official_copy, "", true, true) == JSON.stringify(local_copy, "", true, true)
 
 
 static func get_errors() -> Array[String]:

@@ -1,6 +1,6 @@
 # 联机官方配置与单机自定义分轨设计
 
-状态：2026-12-27 与用户讨论确认，尚未实装。
+状态：2026-12-27 与用户讨论确认。**底座已实装**：独立 `official/` 只读官方数据源、GameConfig 官方/本地查询 API、Aircrafts OFFICIAL/CUSTOM 标识、CONFIG 官方只读与 COPY AS CUSTOM；LAN 网络层尚未实装。
 
 ## 1. 总原则
 
@@ -57,3 +57,12 @@
 - 官方机型是否有解锁/进度体系。
 - 官方列表的扩展与审核流程（例如将优秀自定义设计收录为官方）。
 - 纯外观个性化是否及何时进入联机。
+
+## 7. 已实装底座（2026-12-27）
+
+- `official/aircraft.json`、`official/missiles.json`：独立于本地 `config/` 的打包只读官方快照；导出预设 `include_filter` 同时打包 `config/*.json,official/*.json`。
+- `GameConfig`：新增 `get_official_aircraft_ids()`、`get_official_missile_ids()`、`get_official_aircraft(id)`、`get_official_missile(id)`、`is_official_aircraft(id)`、`is_official_missile(id)`。官方判定要求 ID 存在于 official 且本地战斗数值与官方一致；`description` / `display_name` / `visual` 等纯描述/外观字段差异不改变判定。任何战斗数值差异使本地条目成为 CUSTOM；官方查询始终返回打包快照，不受本地影响。
+- Aircrafts 页：每个条目右侧显示 OFFICIAL（浅绿）或 CUSTOM（橙色）徽标。
+- CONFIG 页：官方条目副标题含 OFFICIAL，所有字段只读（点击不会进入 LineEdit），状态显示 `OFFICIAL PRESET - READ ONLY`，右下按钮为 `COPY AS CUSTOM`；自定义条目保持原 APPLY 流程。
+- 复制：`ConfigEditor.copy_official_as_custom(list, source_id)` 仅追加新自定义条目到外部本地 `config/`，保留原有条目和描述；新 ID 为 `<源ID>_custom`（自动避让本地与官方 ID，重名递增 `_custom_2`），显示名追加 ` CUSTOM`；重载失败恢复原文件。官方副本生成后自动进入其 CONFIG 页编辑。
+- 测试（临时配置副本）：官方/自定义判定、只读拦截、`C` 键与按钮复制、ID 去重、复制出的条目编辑并 APPLY、官方值保持不变、仅描述修改仍算官方、战斗数值修改变为自定义；临时 UI 预览 `design/aircrafts_official_custom_preview.png`、`design/config_official_preview.png`。真实项目用户配置与 `builds/windows/config` 均未改写。
