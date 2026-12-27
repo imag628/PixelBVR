@@ -45,11 +45,11 @@ func _run() -> void:
 	_check(player.missile_count == 6 and enemy.missile_count == 6, "both start with 6 missiles")
 	_check(int(s.get_node(WORLD + "CannonManager").ammo) == 100 and int(s.get_node(WORLD + "EnemyCannonManager").ammo) == 100, "both cannons start with 100 rounds")
 	var ac := GameConfig.get_aircraft("f35a_current")
-	var ms := GameConfig.get_missile("missile_c100")
+	var ms := GameConfig.get_missile("aim_120d")
 	var pref := AIMath.compute_preferred_range(ac, ms)
 	_check(absf(float(pref["a"]) - 12.0) < 0.001, "preferred a = seeker 12 km")
 	_check(float(pref["b"]) > 17.9 and float(pref["b"]) < 18.0, "preferred b ~17.96 km at 1000km/h")
-	var ref := AIMath.get_escape_reference("f35a_current", "missile_c100", "f35a_current", 2.0)
+	var ref := AIMath.get_escape_reference("f35a_current", "aim_120d", "f35a_current", 2.0)
 	_check(float(ref["D_escape_km"]) > 1.0 and float(ref["T_safe_seconds"]) > 1.0, "escape reference computed positive")
 	s.queue_free()
 	await process_frame

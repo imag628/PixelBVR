@@ -32,7 +32,7 @@ var _last_terminal_status: String = "NONE"
 var _has_last_launch: bool = false
 var _last_capability: float = 100.0
 var _last_quality: float = 1.0
-var _missile_id: String = "missile_c100"
+var _missile_id: String = "aim_120d"
 var _ai_launch_cooldown: float = 0.0
 
 

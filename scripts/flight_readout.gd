@@ -87,13 +87,13 @@ func _draw() -> void:
 	for line in lines:
 		# SPD/THR labels start one cell in, aligning with MSL/GUN labels after
 		# the weapon-selection marker column.
-		var label_x := 6.0 * pixel_scale
+		var label_x := UiFont.text_width("> ", pixel_scale)
 		if line is Array:
 			# Mixed-colour line: draw each span while preserving fixed columns.
 			var x := label_x
 			for span in line:
 				_draw_text(span[0], Vector2(x, y), span[1])
-				x += span[0].length() * 6.0 * pixel_scale
+				x += UiFont.text_width(str(span[0]), pixel_scale)
 		else:
 			_draw_text(line, Vector2(label_x, y), GamePalette.WHITE)
 		y += 8.0 * pixel_scale
@@ -119,7 +119,7 @@ func _draw() -> void:
 	_draw_weapon_row(y, cannon_selected, gun_text, gun_blink_visible)
 	y += 8.0 * pixel_scale
 	# Chaff: remaining count only (no "/max"), aligned with the other values.
-	_draw_text(get_chaff_text(), Vector2(6.0 * pixel_scale, y), GamePalette.WHITE)
+	_draw_text(get_chaff_text(), Vector2(UiFont.text_width("> ", pixel_scale), y), GamePalette.WHITE)
 
 
 func get_chaff_text() -> String:
@@ -133,7 +133,7 @@ func _draw_weapon_row(y: float, selected: bool, text: String, show_text: bool) -
 	if selected:
 		_draw_text(">", Vector2(0.0, y), GamePalette.WHITE)
 	if show_text:
-		_draw_text(text, Vector2(6.0 * pixel_scale, y), GamePalette.WHITE)
+		_draw_text(text, Vector2(UiFont.text_width("> ", pixel_scale), y), GamePalette.WHITE)
 
 
 func _pad_with_blanks(value: int, width: int) -> String:
@@ -144,12 +144,4 @@ func _pad_with_blanks(value: int, width: int) -> String:
 
 
 func _draw_text(text: String, origin: Vector2, color: Color) -> void:
-	var cursor_x := origin.x
-	for i in range(text.length()):
-		var glyph: Array = GLYPHS.get(text[i], [])
-		for row in range(glyph.size()):
-			var bits: String = glyph[row]
-			for col in range(bits.length()):
-				if bits[col] == "1":
-					draw_rect(Rect2(cursor_x + col * pixel_scale, origin.y + row * pixel_scale, pixel_scale, pixel_scale), color)
-		cursor_x += 6.0 * pixel_scale
+	UiFont.draw_top_left(self, text, origin, pixel_scale, color)

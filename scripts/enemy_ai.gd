@@ -35,13 +35,15 @@ var _player_missiles: Node
 var _enemy_missiles: Node
 var _enemy_cannon: Node
 var _chaff: Node
+var _chaff_owner: String = "ai"
+var _chaff_deploy_method: String = "try_deploy_ai"
 var _enemy_radar: Node
 
 var _difficulty: int = 1
 var _rng := RandomNumberGenerator.new()
 var _time: float = 0.0
 var _aircraft_id: String = "f35a_current"
-var _missile_id: String = "missile_c100"
+var _missile_id: String = "aim_120d"
 var _aircraft_cfg: Dictionary = {}
 var _missile_cfg: Dictionary = {}
 var _gun_muzzle_speed_kmh: float = 3600.0
@@ -128,15 +130,28 @@ var _visual_lost_timer: float = 0.0
 var _was_visual_last_tick: bool = false
 
 
-func setup(enemy_node: Node2D, player_node: Node2D) -> void:
+func setup(enemy_node: Node2D, player_node: Node2D, side_options: Dictionary = {}) -> void:
 	enemy = enemy_node
 	player = player_node
 	_world = enemy.get_parent()
-	_player_tracker = _world.get_node_or_null("TargetTracker")
-	_player_missiles = _world.get_node_or_null("MissileManager")
-	_enemy_missiles = _world.get_node_or_null("EnemyMissileManager")
-	_enemy_cannon = _world.get_node_or_null("EnemyCannonManager")
-	_chaff = _world.get_node_or_null("ChaffField")
+	if side_options.is_empty():
+		# Legacy right-side role: the AI owns EnemyMissileManager/EnemyCannonManager
+		# and treats MissileManager (player-owned missiles) as incoming threats.
+		_player_missiles = _world.get_node_or_null("MissileManager")
+		_enemy_missiles = _world.get_node_or_null("EnemyMissileManager")
+		_enemy_cannon = _world.get_node_or_null("EnemyCannonManager")
+		_chaff = _world.get_node_or_null("ChaffField")
+		_chaff_owner = "ai"
+		_chaff_deploy_method = "try_deploy_ai"
+	else:
+		# Symmetric side wiring: the same AI can also drive the left-side fighter
+		# using that side's missile/cannon managers and chaff owner id.
+		_player_missiles = side_options.get("incoming_missiles")
+		_enemy_missiles = side_options.get("own_missiles")
+		_enemy_cannon = side_options.get("own_cannon")
+		_chaff = side_options.get("chaff")
+		_chaff_owner = str(side_options.get("chaff_owner", "ai"))
+		_chaff_deploy_method = str(side_options.get("chaff_deploy_method", "try_deploy_ai"))
 	_enemy_radar = enemy.get_node_or_null("Radar")
 	_difficulty = clampi(int(enemy.get("ai_difficulty_index")), 0, 3)
 	var seed_value := int(enemy.get("ai_seed"))
@@ -309,7 +324,9 @@ func _update_sensors(delta: float) -> void:
 	# White RWR warning: player radar has locked AI and player is inside AI's own
 	# configured tracking-warning response half-angle.
 	_white_warning = false
-	if _player_tracker != null and int(_player_tracker.get("state")) == 1:
+	# Opponent radar lock is now the shared FlightController state, available on
+	# both sides (previously only the right-side EnemyFighter exposed it).
+	if bool(player.get("radar_locked")):
 		var dir := to_player.normalized()
 		var forward := Vector2.UP.rotated(enemy.global_rotation)
 		var half := deg_to_rad(float(enemy.get("enemy_tracking_warning_half_angle_deg")))
@@ -333,7 +350,7 @@ func _update_sensors(delta: float) -> void:
 					var known := _tracking_target_info()
 					if bool(known["known"]):
 						var d_km := enemy.global_position.distance_to(known["position"]) / GameUnits.PIXELS_PER_KM
-						esc = d_km > 1.2 * _escape_distance_km
+						esc = d_km > AIMath.ESCAPE_SELECTION_RATIO * _escape_distance_km
 				_red_warnings[id] = {"missile": m, "onset": _time, "escape_preferred": esc}
 	# Remove ended warnings and harmless markers for them.
 	for id in _red_warnings.keys():
@@ -1021,8 +1038,8 @@ func _update_three_nine_chaff(delta: float) -> void:
 			return
 		if not aligned:
 			return
-		var max_count := int(_chaff.call("get_max_charges", "ai"))
-		var remaining := int(_chaff.call("get_remaining_charges", "ai"))
+		var max_count := int(_chaff.call("get_max_charges", _chaff_owner))
+		var remaining := int(_chaff.call("get_remaining_charges", _chaff_owner))
 		var planned := 0
 		if max_count > 0:
 			if float(remaining) >= 0.5 * float(max_count):
@@ -1039,7 +1056,7 @@ func _update_three_nine_chaff(delta: float) -> void:
 	if _chaff_round_active:
 		_chaff_release_timer -= delta
 		if _chaff_release_timer <= 0.0:
-			var deployed := bool(_chaff.call("try_deploy_ai"))
+			var deployed := bool(_chaff.call(_chaff_deploy_method))
 			if deployed:
 				_chaff_round_remaining -= 1
 				_chaff_release_timer = 0.5
@@ -1047,7 +1064,7 @@ func _update_three_nine_chaff(delta: float) -> void:
 					_chaff_round_active = false
 					_chaff_interval_timer = 5.0
 			else:
-				var left := int(_chaff.call("get_remaining_charges", "ai"))
+				var left := int(_chaff.call("get_remaining_charges", _chaff_owner))
 				if left <= 0:
 					_chaff_round_active = false
 					_chaff_interval_timer = 5.0
@@ -1082,6 +1099,7 @@ func get_debug_snapshot() -> Dictionary:
 		"preferred_low_km": pref_low_km,
 		"preferred_high_km": pref_high_km,
 		"escape_distance_km": _escape_distance_km,
+		"escape_selection_distance_km": _escape_distance_km * AIMath.ESCAPE_SELECTION_RATIO,
 		"safe_escape_seconds": _safe_escape_seconds,
 		"gun_bite": _gun_bite,
 		"gun_error_deg": rad_to_deg(_gun_error_rad),

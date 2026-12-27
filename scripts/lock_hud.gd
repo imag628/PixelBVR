@@ -1,16 +1,13 @@
 extends Control
 
-## Screen-space carrier-lock HUD for the 1v1 target.
-## LOCKED: white solid bearing line (180 px, longer than the 160 px radar
-## indicator dashes) and a 35 px pixel-font distance readout ("12.4 KM") at the
-## lower centre of the battle area. GHOST: both use the ghost position and fade
-## linearly over 2 s (independent of the minimap "+", which keeps fading for
-## 5 s). No lock/ghost: nothing is drawn.
+## Screen-space target text readout only: pixel-font distance ("12.4 KM") and
+## target model name at the lower centre of the battle area. The carrier-lock
+## bearing line itself is now the world-space `LockBearing` Node2D so it stays
+## attached to the aircraft and scales with any camera. LOCKED: full alpha;
+## GHOST: text fades linearly over 2 s; no lock/ghost: nothing is drawn.
 
 @export var player_path: NodePath
 @export var tracker_path: NodePath
-@export var bearing_line_length_px: float = 180.0
-@export var bearing_line_width_px: float = 4.0
 @export var ghost_fade_seconds: float = 2.0
 @export var pixel_scale: float = 7.0
 @export var distance_vertical_fraction: float = 0.75
@@ -97,18 +94,10 @@ func _draw() -> void:
 	var color := Color(1.0, 1.0, 1.0, alpha)
 
 	var target_world: Vector2 = snapshot["position"]
-	var origin: Vector2 = _player.get_global_transform_with_canvas().origin
-	var direction := target_world - _player.global_position
-	if direction.is_zero_approx():
-		direction = Vector2.UP.rotated(_player.global_rotation)
-	direction = direction.normalized()
-
-	draw_line(origin, origin + direction * bearing_line_length_px, color, bearing_line_width_px, false)
-
 	var distance_km := _player.global_position.distance_to(target_world) / GameUnits.PIXELS_PER_KM
 	var text := "%.1f KM" % distance_km
-	var glyph_height := GLYPH_H * pixel_scale
-	var text_width := ((text.length() * CELL_ADVANCE) - 1.0) * pixel_scale
+	var glyph_height := UiFont.pixel_height(pixel_scale)
+	var text_width := UiFont.text_width(text, pixel_scale)
 	var text_origin := Vector2(
 		size.x * 0.5 - text_width * 0.5,
 		size.y * distance_vertical_fraction - glyph_height * 0.5
@@ -120,8 +109,8 @@ func _draw() -> void:
 	var target_name := _display_model_name(str(snapshot.get("target_name", "")))
 	if not target_name.is_empty():
 		var name_scale := target_name_pixel_scale
-		var name_height := GLYPH_H * name_scale
-		var name_width := ((target_name.length() * CELL_ADVANCE) - 1.0) * name_scale
+		var name_height := UiFont.pixel_height(name_scale)
+		var name_width := UiFont.text_width(target_name, name_scale)
 		var distance_bottom := size.y * distance_vertical_fraction + glyph_height * 0.5
 		var name_center_y := distance_bottom + target_name_gap_px + name_height * 0.5
 		var name_origin := Vector2(
@@ -132,22 +121,10 @@ func _draw() -> void:
 
 
 func _display_model_name(raw_name: String) -> String:
-	var upper := raw_name.strip_edges().to_upper()
-	var cleaned := ""
-	for i in range(upper.length()):
-		var ch := upper[i]
-		if GLYPHS.has(ch):
-			cleaned += ch
-	return cleaned
+	# Fusion A+B handles Latin and Chinese model names directly; no glyph-table
+	# filtering is needed anymore.
+	return raw_name.strip_edges().to_upper()
 
 
 func _draw_text(text: String, origin: Vector2, color: Color, glyph_scale: float = pixel_scale) -> void:
-	var cursor_x := origin.x
-	for i in range(text.length()):
-		var glyph: Array = GLYPHS.get(text[i], [])
-		for row in range(glyph.size()):
-			var bits: String = glyph[row]
-			for col in range(bits.length()):
-				if bits[col] == "1":
-					draw_rect(Rect2(cursor_x + col * glyph_scale, origin.y + row * glyph_scale, glyph_scale, glyph_scale), color)
-		cursor_x += CELL_ADVANCE * glyph_scale
+	UiFont.draw_top_left(self, text, origin, glyph_scale, color)

@@ -71,8 +71,8 @@ func _draw() -> void:
 	var text := get_display_text()
 	if text.is_empty():
 		return
-	var glyph_height := GLYPH_H * pixel_scale
-	var text_width := ((text.length() * CELL_ADVANCE) - 1.0) * pixel_scale
+	var glyph_height := UiFont.pixel_height(pixel_scale)
+	var text_width := UiFont.text_width(text, pixel_scale)
 	# Top-center of the battle area, safely above G-load/STALL and all lower
 	# center prompts (distance, Target Destroyed, weapon switch notice).
 	var center := Vector2(size.x * 0.5, size.y * vertical_fraction)
@@ -82,21 +82,10 @@ func _draw() -> void:
 
 
 func _draw_text(text: String, origin: Vector2, color: Color) -> void:
-	# The warning sits over the dark-red boundary hatch, so give every glyph
-	# pixel a black outline first. The letters themselves stay DARK_RED.
-	var outline: float = maxf(pixel_scale * 0.75, 2.0)
-	for pass_index in range(2):
-		var cursor_x := origin.x
-		for i in range(text.length()):
-			var glyph: Array = GLYPHS.get(text[i], [])
-			for row in range(glyph.size()):
-				var bits: String = glyph[row]
-				for col in range(bits.length()):
-					if bits[col] != "1":
-						continue
-					var cell := Rect2(cursor_x + col * pixel_scale, origin.y + row * pixel_scale, pixel_scale, pixel_scale)
-					if pass_index == 0:
-						draw_rect(cell.grow(outline), GamePalette.BLACK)
-					else:
-						draw_rect(cell, color)
-			cursor_x += CELL_ADVANCE * pixel_scale
+	# Black outline keeps the dark-red Fusion text readable over the boundary
+	# hatch. `origin` remains top-left of the old 5x5 cell.
+	var font := UiFont.font()
+	var font_size := UiFont.pixel_size(pixel_scale)
+	var baseline := Vector2(origin.x, origin.y + UiFont.pixel_height(pixel_scale))
+	draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 6, GamePalette.BLACK)
+	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)

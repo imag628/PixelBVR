@@ -13,7 +13,9 @@ extends Control
 ## All button fills are very transparent so the battlefield remains visible.
 ## Pressing a control dims it (fade) smoothly; releasing restores it. A steering
 ## touch shows a white ring pointer at the touch point, follows drags, and fades
-## out over 1 second after release. These controls only exist while Touch Mode
+## out over 1 second after release. In Touch Mode a desktop mouse left button
+## uses the same floating buttons and steering pointer (hold button / drag in
+## the battle area), while native multi-touch keeps working unchanged. These controls only exist while Touch Mode
 ## is ON and the player is alive; they hide when paused/dead and reset held
 ## states on exit/pause/death.
 
@@ -31,6 +33,9 @@ const PRESSED_FADE_TARGET := 0.38
 const PRESSED_FADE_SPEED := 6.0
 const POINTER_RADIUS := 38.0
 const POINTER_FADE_SECONDS := 1.0
+## Synthetic indices for mouse input kept separate from real touch indices.
+const MOUSE_BUTTON_INDEX := -1
+const MOUSE_STEER_INDEX := -2
 
 const BUTTON_IDS := ["throttle_up", "throttle_down", "chaff", "switch_weapon", "reload", "fire", "pause"]
 
@@ -95,6 +100,8 @@ func _is_active() -> bool:
 	if get_tree() == null or get_tree().paused:
 		return false
 	if _player == null or not bool(_player.get("alive")):
+		return false
+	if bool(_player.get("ai_controlled")):
 		return false
 	return true
 
@@ -183,12 +190,26 @@ func is_point_over_controls(canvas_position: Vector2) -> bool:
 
 
 func is_point_over_steering_target(canvas_position: Vector2) -> bool:
-	return _battle_rect().has_point(canvas_position) and _canvas_center().distance_to(canvas_position) >= TOUCH_TARGET_DEADZONE_PX
+	return _battle_rect().has_point(canvas_position) and _player_canvas_position().distance_to(canvas_position) >= TOUCH_TARGET_DEADZONE_PX
 
 
 func _canvas_center() -> Vector2:
 	var rect := _battle_rect()
 	return rect.position + rect.size * 0.5
+
+
+## The inertial camera lets the aircraft sit off-centre, so the steering origin
+## is the aircraft's actual projected position (not the battle-area centre).
+func _player_canvas_position() -> Vector2:
+	var rect := _battle_rect()
+	var fallback := rect.position + rect.size * 0.5
+	if _player == null or _battle_view == null:
+		return fallback
+	var viewport := _battle_view.get_node_or_null("BattleViewport") as SubViewport
+	if viewport == null:
+		return fallback
+	var player_view := viewport.get_canvas_transform() * _player.global_position
+	return rect.position + (player_view / Vector2(viewport.size)) * rect.size
 
 
 func _canvas_position(screen_position: Vector2) -> Vector2:
@@ -218,7 +239,7 @@ func _input(event: InputEvent) -> void:
 				_press_button(event.index, button_id)
 				get_viewport().set_input_as_handled()
 				return
-			if _steer_touch_index < 0 and _battle_rect().has_point(canvas_pos):
+			if _steer_touch_index == -1 and _battle_rect().has_point(canvas_pos):
 				_steer_touch_index = event.index
 				_begin_steer_pointer(canvas_pos)
 				_apply_steering(canvas_pos)
@@ -245,6 +266,57 @@ func _input(event: InputEvent) -> void:
 			_move_steer_pointer(drag_pos)
 			_apply_steering(drag_pos)
 			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton:
+		_input_mouse_button(event)
+	elif event is InputEventMouseMotion:
+		_input_mouse_motion(event)
+
+
+func _input_mouse_button(event: InputEventMouseButton) -> void:
+	# Godot's touch->mouse emulation uses device -1; ignore those duplicates so
+	# a native finger is not handled twice as both ScreenTouch and mouse.
+	if event.device < 0 or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var canvas_pos := _canvas_position(event.position)
+	if event.pressed:
+		if _touches.has(MOUSE_BUTTON_INDEX) or _steer_touch_index == MOUSE_STEER_INDEX:
+			return
+		var button_id := _button_at(canvas_pos)
+		if not button_id.is_empty():
+			_press_button(MOUSE_BUTTON_INDEX, button_id)
+			get_viewport().set_input_as_handled()
+			return
+		if _steer_touch_index == -1 and _battle_rect().has_point(canvas_pos):
+			_steer_touch_index = MOUSE_STEER_INDEX
+			_begin_steer_pointer(canvas_pos)
+			_apply_steering(canvas_pos)
+			get_viewport().set_input_as_handled()
+	else:
+		var handled := false
+		if _touches.has(MOUSE_BUTTON_INDEX):
+			_touches.erase(MOUSE_BUTTON_INDEX)
+			_update_held_states()
+			queue_redraw()
+			handled = true
+		if _steer_touch_index == MOUSE_STEER_INDEX:
+			_steer_touch_index = -1
+			_end_steer_pointer()
+			handled = true
+		if handled:
+			get_viewport().set_input_as_handled()
+
+
+func _input_mouse_motion(event: InputEventMouseMotion) -> void:
+	if event.device < 0:
+		return
+	if _touches.has(MOUSE_BUTTON_INDEX):
+		get_viewport().set_input_as_handled()
+		return
+	if _steer_touch_index == MOUSE_STEER_INDEX:
+		var drag_pos := _canvas_position(event.position)
+		_move_steer_pointer(drag_pos)
+		_apply_steering(drag_pos)
+		get_viewport().set_input_as_handled()
 
 
 func _begin_steer_pointer(canvas_pos: Vector2) -> void:
@@ -295,9 +367,19 @@ func _apply_steering(canvas_position: Vector2) -> bool:
 	var rect := _battle_rect()
 	if not rect.has_point(canvas_position):
 		return false
-	var center := rect.position + rect.size * 0.5
-	var offset := canvas_position - center
-	if offset.length() < TOUCH_TARGET_DEADZONE_PX:
+	var viewport: SubViewport = null
+	if _battle_view != null:
+		viewport = _battle_view.get_node_or_null("BattleViewport") as SubViewport
+	if viewport == null:
+		return false
+	var input_view := (canvas_position - rect.position) / rect.size * Vector2(viewport.size)
+	var canvas_transform := viewport.get_canvas_transform()
+	var player_view := canvas_transform * _player.global_position
+	if input_view.distance_to(player_view) < TOUCH_TARGET_DEADZONE_PX:
+		return false
+	var world_point := canvas_transform.affine_inverse() * input_view
+	var offset := world_point - _player.global_position
+	if offset.length_squared() <= 0.000001:
 		return false
 	_player.call("set_touch_target_heading", offset.angle())
 	return true
@@ -328,9 +410,9 @@ func _draw() -> void:
 		draw_style_box(_button_style(_is_button_held(button_id), fade), rect)
 	_draw_throttle_arrow(rects["throttle_up"], true, _button_fade("throttle_up"))
 	_draw_throttle_arrow(rects["throttle_down"], false, _button_fade("throttle_down"))
-	_draw_centered_text("CHAFF", rects["chaff"], 5.0, _with_alpha(WHITE, _button_fade("chaff")))
-	_draw_centered_text("SWITCH", rects["switch_weapon"], 5.0, _with_alpha(WHITE, _button_fade("switch_weapon")))
-	_draw_centered_text("RELOAD", rects["reload"], 5.0, _with_alpha(WHITE, _button_fade("reload")))
+	_draw_centered_text("CHAFF", rects["chaff"], 4.5, _with_alpha(WHITE, _button_fade("chaff")))
+	_draw_centered_text("SWITCH", rects["switch_weapon"], 4.5, _with_alpha(WHITE, _button_fade("switch_weapon")))
+	_draw_centered_text("RELOAD", rects["reload"], 4.5, _with_alpha(WHITE, _button_fade("reload")))
 	_draw_pause_icon(rects["pause"], _button_fade("pause"))
 	# Large transparent circular FIRE button.
 	var center := _fire_center()
@@ -341,7 +423,7 @@ func _draw() -> void:
 	draw_circle(center, FIRE_RADIUS, Color(fire_fill.r, fire_fill.g, fire_fill.b, fire_fill.a * fire_fade))
 	draw_arc(center, FIRE_RADIUS, 0.0, TAU, 96, Color(fire_border.r, fire_border.g, fire_border.b, fire_border.a * fire_fade), 4.0, true)
 	var fire_rect := Rect2(center - Vector2(FIRE_RADIUS, FIRE_RADIUS), Vector2(FIRE_RADIUS * 2.0, FIRE_RADIUS * 2.0))
-	_draw_centered_text("FIRE", fire_rect, 7.0, _with_alpha(WHITE, fire_fade))
+	_draw_centered_text("FIRE", fire_rect, 6.0, _with_alpha(WHITE, fire_fade))
 	# White steering pointers: transparent interior; follow drags; fade on release.
 	for pointer in _pointers:
 		var alpha := clampf(float(pointer.get("alpha", 1.0)), 0.0, 1.0)
@@ -382,19 +464,11 @@ func _draw_pause_icon(rect: Rect2, fade: float) -> void:
 
 
 func _text_width(text: String, pixel_scale: float) -> float:
-	return (text.length() * 6.0 - 1.0) * pixel_scale
+	return UiFont.text_width(text, pixel_scale)
 
 
 func _draw_centered_text(text: String, rect: Rect2, pixel_scale: float, color: Color) -> void:
 	var width := _text_width(text, pixel_scale)
-	var height := 5.0 * pixel_scale
+	var height := UiFont.pixel_height(pixel_scale)
 	var origin := rect.position + Vector2((rect.size.x - width) * 0.5, (rect.size.y - height) * 0.5)
-	var cursor_x := origin.x
-	for i in range(text.length()):
-		var glyph: Array = GLYPHS.get(text[i], [])
-		for row in range(glyph.size()):
-			var bits: String = glyph[row]
-			for col in range(bits.length()):
-				if bits[col] == "1":
-					draw_rect(Rect2(cursor_x + col * pixel_scale, origin.y + row * pixel_scale, pixel_scale, pixel_scale), color)
-		cursor_x += 6.0 * pixel_scale
+	UiFont.draw_top_left(self, text, origin, pixel_scale, color)

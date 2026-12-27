@@ -36,6 +36,8 @@ var cooling_per_second: float = 20.0
 var ammo: int = 100
 var heat: float = 0.0
 var reload_remaining: float = 0.0
+## AI trigger intent; set every tick by AIController on either side.
+var ai_fire_requested: bool = false
 var _bullets: Array[Dictionary] = []
 var _player: Node2D
 var _enemy: Node2D
@@ -117,7 +119,9 @@ func _physics_process(delta: float) -> void:
 			heat = 0.0
 			_shot_timer = 0.0
 			reload_finished.emit()
-	var wants_fire := _is_cannon_selected() and (Input.is_action_pressed("fire") or TouchInputState.fire_held)
+	var manual_control := not bool(_player.get("ai_controlled"))
+	var manual_wants_fire := manual_control and _is_cannon_selected() and (Input.is_action_pressed("fire") or TouchInputState.fire_held)
+	var wants_fire := manual_wants_fire or ai_fire_requested
 	var burst_ready := wants_fire and reload_remaining <= 0.0 and ammo > 0 and heat < heat_capacity - HEAT_EPSILON
 	if burst_ready:
 		if _shot_timer > 0.0:
@@ -185,6 +189,26 @@ func _try_start_manual_reload() -> bool:
 func request_manual_reload() -> bool:
 	## Shared entry point for the reload key and the touch RELOAD button.
 	return _try_start_manual_reload()
+
+
+func set_ai_fire_requested(requested: bool) -> void:
+	ai_fire_requested = requested
+
+
+func get_heat_fraction() -> float:
+	return clampf(heat / maxf(heat_capacity, 0.001), 0.0, 1.0)
+
+
+func next_shot_would_overheat() -> bool:
+	return heat + heat_per_shot >= heat_capacity - HEAT_EPSILON
+
+
+func is_reloading() -> bool:
+	return reload_remaining > 0.0
+
+
+func get_ammo() -> int:
+	return ammo
 
 
 func _update_bullets(delta: float) -> void:

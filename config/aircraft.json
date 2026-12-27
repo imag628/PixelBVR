@@ -23,7 +23,7 @@
       },
       "loadout": {
         "max_missile_count": 6,
-        "missile_id": "missile_c100",
+        "missile_id": "aim_120d",
         "full_load_mass_increase": 0.10,
         "full_load_ab_top_speed_kmh": 1400.0
       },

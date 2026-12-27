@@ -276,6 +276,12 @@ static func _simulate_warning_case(d_km: float, resume_at: float, delay: float, 
 	return false
 
 
+## Shared escape-choice threshold as a multiple of D_escape. The AI only picks
+## reverse escape when the launch distance is beyond 1.6 * D_escape (instead of
+## the old 1.2x), and T_safe is simulated from that same farther starting point.
+const ESCAPE_SELECTION_RATIO := 1.6
+
+
 static func _escape_key(player_aircraft_id: String, player_missile_id: String, ai_aircraft_id: String, max_delay: float) -> String:
 	return "%s|%s|%s|%.3f" % [player_aircraft_id, player_missile_id, ai_aircraft_id, max_delay]
 
@@ -305,8 +311,9 @@ static func get_escape_reference(player_aircraft_id: String, player_missile_id: 
 		else:
 			hi = mid
 	var d_escape := hi
-	# T_safe: worst-case reverse-escape start just above the escape boundary.
-	var d_start := maxf(d_escape * 1.2, d_escape + 0.2)
+	# T_safe: worst-case reverse-escape start at the actual escape-selection
+	# threshold (1.6 * D_escape). Farther start -> shorter safe escape duration.
+	var d_start := maxf(d_escape * ESCAPE_SELECTION_RATIO, d_escape + 0.2)
 	var a := 0.0
 	var b := 80.0
 	for i in range(8):

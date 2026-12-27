@@ -1,7 +1,16 @@
 PixelBVR 手动修改 JSON 配置说明
 ================================
 
-当前 Aircrafts 菜单尚未开放，但你可以直接编辑本文件夹里的两个 JSON 来调整飞机与导弹。
+可以在主菜单进入 AIRCRAFTS 页面，点击列表中的飞机或导弹进入 CONFIG 页修改参数；
+也可以直接编辑本文件夹里的两个 JSON 来调整飞机与导弹。
+
+游戏内 CONFIG 编辑
+------------------
+- 在 Aircrafts 页点击条目（或按 Enter）进入 CONFIG-<名称> 页面；每项左侧显示 JSON 参数名与中文说明，右侧框内显示当前值。
+- 点击右侧数值框修改；布尔项点击即可在 true / false 之间切换；Enter 确认当前输入到草稿。
+- 修改后必须点击右下角 APPLY 才会写入本文件夹的 JSON 并立即生效；直接 BACK、Esc 退出会丢弃未 Apply 的修改。
+- id 为只读字段，不能在 CONFIG 页修改；数值超出允许范围或格式错误会标红并拒绝 APPLY。
+- 以下手动编辑 JSON 的说明仍然适用；手动改完文件后仍需完全退出并重新启动游戏才会生效。
 
 文件位置
 --------
@@ -9,7 +18,7 @@ PixelBVR 手动修改 JSON 配置说明
 - config/missiles.json  ：导弹动力、机动、导引头、质量品控、战斗部
 - 这两个文件与 PixelBVR.exe 放在游戏同目录的 config 文件夹中。
   （首次启动如果文件不存在，游戏会自动生成默认文件。）
-- 修改保存后，请完全退出并重新启动游戏才会生效。
+- 手动修改保存后，请完全退出并重新启动游戏才会生效；通过 CONFIG 页 APPLY 则立即生效。
 
 编辑规则（请先备份）
 --------------------
@@ -18,9 +27,9 @@ PixelBVR 手动修改 JSON 配置说明
 2. 不要修改/删除以下必需项，否则该文件会被判为无效并回退内置默认值：
    - 顶层 "schema_version": 1
    - aircraft.json 的 "aircraft" 数组及 "id": "f35a_current"
-   - missiles.json 的 "missiles" 数组及 "id": "missile_c100"
+   - missiles.json 的 "missiles" 数组及 "id": "aim_120d"
 3. 当前 Classic 1v1 里玩家和 AI 都使用 f35a_current 的数值，所以修改它会同时影响双方。
-   两架飞机的导弹由 f35a_current 的 loadout.missile_id 指定，默认是 "missile_c100"。
+   两架飞机的导弹由 f35a_current 的 loadout.missile_id 指定，默认是 "aim_120d"。
 4. 可以新增额外条目或新的 id（保留上面必需项），也可以把 loadout.missile_id 指向 missiles.json 中新增的
    导弹 id；但当前机型下拉只有 F-35A，菜单还不能直接选择新增的飞机型号。
 5. 如果 JSON 写坏、缺少文件或缺少必需 id，游戏会：
@@ -57,8 +66,8 @@ missiles.json
 - agility.turn_deadtime_seconds：进入末段前的有效时间；turn_rate_cap_deg_s：转向速率上限。
 - agility.lift_corner_speed_kmh：升力拐点速度；turn_drag_c：诱导阻力系数。
 - seeker.range_km：导引头作用距离；search_half_angle_deg / track_half_angle_deg：搜索/跟踪半角。
-- lock_quality.capability / quality_roll_min / quality_roll_max：锁定能力与随机品控范围。
-- lock_quality.required_dv_min_kmh / required_dv_max_kmh：所需速度优势范围。
+- lock_quality.capability / quality_roll_min / quality_roll_max：锁定能力与每发随机品控范围；capability 以100为基准，品控 q 会缩放门限。
+- lock_quality.required_dv_min_kmh / required_dv_max_kmh：主动追踪在近端（1km）和远端（seeker.range_km）的**直接实际门限上下限**（km/h），以 C=100、q=1、无箔条为基准；门限曲线 = 下限 + (上限-下限)×x³，再乘 100/(capability×q×箔条因子)。每型导弹分别配置，不是全局固定值。
 - warhead.fuse_radius_km：近炸引信半径；warhead.proximity_fuse_enabled：是否启用近炸引信。
 
 示例：把雷达搜索距离从 40km 改成 45km
@@ -68,7 +77,7 @@ missiles.json
 
 示例：把导弹导引头作用距离从 12km 改成 15km
 --------------------------------------------
-在 missiles.json 的 missile_c100 → seeker 里修改：
+在 missiles.json 的 aim_120d → seeker 里修改：
   "range_km": 15.0,
 
 更多字段含义可参考游戏内设计文档（面向开发者）；上面列出的是最常改的字段。

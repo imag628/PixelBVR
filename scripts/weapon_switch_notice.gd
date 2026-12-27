@@ -73,18 +73,10 @@ func _draw() -> void:
 	if alpha <= 0.0:
 		return
 	var color := Color(1.0, 1.0, 1.0, alpha)
-	var glyph_height := GLYPH_H * pixel_scale
-	var text_width := ((_label.length() * CELL_ADVANCE) - 1.0) * pixel_scale
+	var glyph_height := UiFont.pixel_height(pixel_scale)
+	var text_width := UiFont.text_width(_label, pixel_scale)
 	var origin := Vector2(
 		size.x * 0.5 - text_width * 0.5,
 		size.y * vertical_fraction - glyph_height * 0.5
 	)
-	var cursor_x := origin.x
-	for i in range(_label.length()):
-		var glyph: Array = GLYPHS.get(_label[i], [])
-		for row in range(glyph.size()):
-			var bits: String = glyph[row]
-			for col in range(bits.length()):
-				if bits[col] == "1":
-					draw_rect(Rect2(cursor_x + col * pixel_scale, origin.y + row * pixel_scale, pixel_scale, pixel_scale), color)
-		cursor_x += CELL_ADVANCE * pixel_scale
+	UiFont.draw_top_left(self, _label, origin, pixel_scale, color)

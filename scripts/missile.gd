@@ -22,16 +22,20 @@ const KMH_TO_WORLD_PX_S := GameUnits.PIXELS_PER_KM / 3600.0
 
 const SEEKER_ANGLE_EPSILON_RAD := 0.0001
 ## Deterministic active-radar lock quality: Δv is the absolute target-velocity
-## component along the missile-to-target line of sight. The curve start (1km),
-## power (3), global capability scale (1.21) and seeker geometric tolerance (1s)
-## are global rules in GameConfig; per-missile values are loaded by apply_config().
+## component along the missile-to-target line of sight. Curve start (1km), power
+## (3) and seeker geometric tolerance (1s) are global rules in GameConfig;
+## per-missile required_dv endpoints are the actual gate values at C=100/q=1/no
+## chaff, loaded by apply_config(). Capability, quality roll and chaff then
+## scale that gate.
 const LOCK_CAPABILITY_REFERENCE := 100.0
 const TRAIL_TAIL_OFFSET_LOCAL := Vector2(0.0, 12.0)
-## Constant on-screen missile size: 0.6x of its former display size at the
-## reference 6 km camera zoom (3.306666667 px per world pixel).
-const DESIRED_SCREEN_PX_PER_ART_PX := 0.6 * 3.306666667
+## Fixed world-space missile art scale. This bakes the former screen-constant
+## 0.6x visual at the reference camera zoom (3.306666667) into world space:
+## the current look is unchanged, while future cameras/zooms now scale it
+## naturally. Do not read Camera2D zoom here.
+const MISSILE_WORLD_VISUAL_SCALE := 0.6
 
-# Per-missile values (defaults equal the current missile_c100 JSON; loaded by
+# Per-missile values (defaults equal the current aim_120d JSON; loaded by
 # apply_config() before setup()). None of these are shared global rules.
 var boost_texture: Texture2D = TEX_BOOST
 var glide_texture: Texture2D = TEX_GLIDE
@@ -48,7 +52,10 @@ var seeker_search_half_angle_deg: float = 15.0
 var seeker_track_half_angle_deg: float = 45.0
 var seeker_range_km: float = 12.0
 var lock_req_min_dv_kmh: float = 20.0
-var lock_req_max_dv_kmh: float = 193.6
+## configured actual gate endpoints at reference capability (C=100), q=1 and
+## no chaff. At C=100/q=1/chaff_factor=1 the effective gate equals these
+## configured values at 1km / seeker.range_km.
+var lock_req_max_dv_kmh: float = 300.0
 var lock_low_quality_grace_seconds: float = 3.0
 var quality_roll_min: float = 0.8
 var quality_roll_max: float = 1.2
@@ -70,7 +77,6 @@ var _tracker: Node
 var _target: Node2D
 var _chaff_field: Node
 var _visual: Sprite2D
-var _camera: Camera2D
 
 var _last_est_position: Vector2 = Vector2.ZERO
 var _last_est_velocity_kmh: Vector2 = Vector2.ZERO
@@ -107,30 +113,12 @@ func _ready() -> void:
 	_visual = Sprite2D.new()
 	_visual.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_visual.texture = boost_texture
+	_visual.scale = Vector2.ONE * MISSILE_WORLD_VISUAL_SCALE
 	add_child(_visual)
 
 
-func _process(_delta: float) -> void:
-	_apply_visual_scale()
-
-
-func _apply_visual_scale() -> void:
-	# Keep the missile's screen footprint constant as the camera zoom changes,
-	# just like the player aircraft. It is 0.6x the previous world-size look.
-	if _visual == null:
-		return
-	var camera_zoom := 1.0
-	if _camera != null:
-		camera_zoom = maxf(_camera.zoom.x, 0.001)
-	else:
-		var viewport_camera := get_viewport().get_camera_2d()
-		if viewport_camera != null:
-			camera_zoom = maxf(viewport_camera.zoom.x, 0.001)
-	_visual.scale = Vector2.ONE * (DESIRED_SCREEN_PX_PER_ART_PX / camera_zoom)
-
-
 ## Load the per-missile JSON entry before setup(). Missing optional values keep
-## the current missile_c100 defaults; global rules stay in GameConfig constants.
+## the current aim_120d defaults; global rules stay in GameConfig constants.
 func apply_config(config: Dictionary) -> void:
 	if config.is_empty():
 		return
@@ -185,8 +173,6 @@ func setup(player_node: Node2D, tracker_node: Node, target_node: Node2D, particl
 	_trail_rate = trail_rate
 	lock_capability = maxf(capability, 1.0)
 	quality_roll = randf_range(quality_roll_min, maxf(quality_roll_max, quality_roll_min))
-	_camera = _player.get_node_or_null("Camera2D") as Camera2D
-	_apply_visual_scale()
 	global_position = _player.global_position
 	rotation = _player.global_rotation
 	speed_kmh = float(_player.get("speed_kmh"))
@@ -534,7 +520,10 @@ func _refresh_lock_quality() -> void:
 		var forward := Vector2.UP.rotated(rotation)
 		chaff_factor = clampf(float(_chaff_field.call("get_chaff_factor", global_position, seeker_range_km, forward, seeker_track_half_angle_deg)), 0.01, 1.0)
 	_current_chaff_factor = chaff_factor
-	var effective_capability := maxf(lock_capability * quality_roll * chaff_factor * GameConfig.LOCK_CAPABILITY_BASE_SCALE, 1.0)
+	# required_dv is now interpolated directly from the configured ACTUAL gate
+	# endpoints (reference C=100, q=1, no chaff). Capability/quality/chaff still
+	# modify that gate: higher effective capability lowers the requirement.
+	var effective_capability := maxf(lock_capability * quality_roll * chaff_factor, 1.0)
 	required_dv *= LOCK_CAPABILITY_REFERENCE / effective_capability
 	_current_delta_v = delta_v
 	_current_required_dv = required_dv

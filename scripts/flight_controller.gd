@@ -52,6 +52,12 @@ signal cannon_hit_taken(hit_position: Vector2)
 ## Remove when real loadout selection is implemented.
 @export var debug_loadout_hotkeys: bool = true
 
+@export_group("AI")
+## Used when this aircraft is driven by an AIController (either side can be AI).
+@export_range(0, 3, 1) var ai_difficulty_index: int = 1
+## 0 = randomize per run; non-zero gives deterministic AI draws.
+@export var ai_seed: int = 0
+
 @export_group("RWR")
 ## Aircraft-specific white enemy-tracking warning response half-angle around
 ## the nose (degrees, 0..180). No distance gate is applied.
@@ -79,6 +85,12 @@ var ai_afterburner_requested: bool = false
 ## MatchController sets it from a press/drag in the battle area.
 var touch_heading_active: bool = false
 var touch_target_heading_rad: float = 0.0
+## Shared nose-radar lock state for any aircraft (player or AI side).
+var radar_locked: bool = false
+## Missile tracker interface: 1 while locked, 0 otherwise.
+var state: int = 0
+var target_in_cone: bool = false
+var ai_controller: Node
 @export_group("Touch steering")
 ## Heading error at which steering reaches full authority while turning.
 @export var touch_full_turn_error_deg: float = 16.0
@@ -107,6 +119,10 @@ var _cannon_max_hits: int = 5
 var _cannon_reset_seconds: float = 5.0
 var _cannon_hits_remaining: int = 5
 var _cannon_reset_timer: float = 0.0
+var _radar_target: Node2D
+var _radar_outside_timer: float = 0.0
+var _radar_last_known_position: Vector2 = Vector2.ZERO
+var _radar_last_known_velocity_kmh: Vector2 = Vector2.ZERO
 @onready var _exhaust_flame: Sprite2D = $Visual/ExhaustFlame
 
 const GRAVITY_MPS2 := 9.80665
@@ -187,6 +203,8 @@ func _apply_aircraft_visual(visual: Dictionary) -> void:
 func _physics_process(delta: float) -> void:
 	if delta <= 0.0:
 		return
+	if ai_controlled and ai_controller != null and is_instance_valid(ai_controller):
+		ai_controller.call("tick", delta)
 	if _cannon_hits_remaining < _cannon_max_hits:
 		_cannon_reset_timer = maxf(0.0, _cannon_reset_timer - delta)
 		if _cannon_reset_timer <= 0.0:
@@ -201,6 +219,7 @@ func _physics_process(delta: float) -> void:
 	_update_boundary_danger(delta)
 	_update_exhaust_art()
 	_update_afterburner_trail(delta)
+	_update_radar_lock(delta)
 
 
 func _update_throttle(delta: float) -> void:
@@ -261,6 +280,75 @@ func set_ai_control(steer_input: float, throttle_target: float, afterburner_requ
 	ai_steer_input = clampf(steer_input, -1.0, 1.0)
 	ai_throttle_target = clampf(throttle_target, 0.0, 100.0)
 	ai_afterburner_requested = afterburner_requested
+
+
+func set_radar_target(target_node: Node2D) -> void:
+	_radar_target = target_node
+
+
+func attach_ai_controller(options: Dictionary = {}, controller_name: String = "AIController") -> Node:
+	## Both sides can be driven by the same AI controller. Side-specific nodes are
+	## injected through options; an empty options dictionary keeps the legacy
+	## right-side test setup (Enemy missile/cannon managers).
+	if ai_controller != null and is_instance_valid(ai_controller):
+		return ai_controller
+	if _radar_target == null:
+		push_warning("FlightController.attach_ai_controller: no radar target set")
+		return null
+	var ai_script = load("res://scripts/enemy_ai.gd")
+	if ai_script == null:
+		return null
+	ai_controller = ai_script.new()
+	ai_controller.name = controller_name
+	add_child(ai_controller)
+	ai_controlled = true
+	debug_loadout_hotkeys = false
+	ai_controller.call("setup", self, _radar_target, options)
+	return ai_controller
+
+
+func _update_radar_lock(delta: float) -> void:
+	var radar := get_node_or_null("Radar")
+	if not alive or _radar_target == null or not is_instance_valid(_radar_target) or radar == null or not bool(_radar_target.get("alive")):
+		radar_locked = false
+		state = 0
+		target_in_cone = false
+		_radar_outside_timer = 0.0
+		return
+	var inside := bool(radar.call("is_point_in_search_cone", _radar_target.global_position))
+	target_in_cone = inside
+	if inside:
+		radar_locked = true
+		state = 1
+		_radar_outside_timer = 0.0
+		_radar_last_known_position = _radar_target.global_position
+		_radar_last_known_velocity_kmh = _radar_target_velocity_kmh()
+	elif radar_locked:
+		_radar_outside_timer += delta
+		if _radar_outside_timer >= GameConfig.RADAR_LOCK_TOLERANCE_SECONDS:
+			radar_locked = false
+			state = 0
+			_radar_outside_timer = 0.0
+
+
+func _radar_target_velocity_kmh() -> Vector2:
+	if _radar_target != null and _radar_target.has_method("get_velocity_vector_kmh"):
+		return _radar_target.call("get_velocity_vector_kmh")
+	return Vector2.ZERO
+
+
+func get_lock_estimate() -> Dictionary:
+	## Own-radar target estimate for missile datalink and AI memory. During the
+	## one-second outside-cone tolerance, extrapolate the last live measurement.
+	if not radar_locked or _radar_target == null or not is_instance_valid(_radar_target):
+		return {}
+	if target_in_cone:
+		return {"position": _radar_target.global_position, "velocity_kmh": _radar_target_velocity_kmh()}
+	var velocity_world_px_s: Vector2 = _radar_last_known_velocity_kmh * (GameUnits.PIXELS_PER_KM / 3600.0)
+	return {
+		"position": _radar_last_known_position + velocity_world_px_s * _radar_outside_timer,
+		"velocity_kmh": _radar_last_known_velocity_kmh,
+	}
 
 
 func set_touch_target_heading(heading_rad: float) -> void:
@@ -510,6 +598,10 @@ func destroy_aircraft() -> void:
 	afterburner = false
 	current_g = 0.0
 	steer = 0.0
+	radar_locked = false
+	state = 0
+	target_in_cone = false
+	_radar_outside_timer = 0.0
 	set_physics_process(false)
 	visible = false
 	destroyed.emit(global_position)

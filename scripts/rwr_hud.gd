@@ -1,44 +1,47 @@
-extends Control
+extends Node2D
 
-## Screen-space RWR / missile warning HUD.
-## Enemy airborne radar: a breathing, flat white-dot annular sector around the
-## own aircraft's screen position, actual screen/world bearing (not nose-relative),
-## only while the enemy radar holds a lock AND the enemy bearing is inside the
-## own aircraft's configured warning-response half-angle around the nose
-## (current aircraft JSON default: 90 degrees; supports 0..180; no distance gate).
-## Incoming missile warning: a constant dark-red wedge made of equally spaced
-## short segments perpendicular to the warning's radial diameter. It overlaps
-## the white annulus; the white dots are drawn after it (white above red).
-## Actual screen bearing, no blind zone. Only missiles whose own active radar
-## currently holds the player.
+## World-space RWR / missile warning drawn around the player aircraft.
+##
+## White airborne-radar warning: a breathing dot annular sector around the live
+## aircraft world position, at the actual world bearing of the enemy (not
+## nose-relative), only while the enemy radar holds a lock AND that bearing is
+## inside the aircraft's configured warning-response half-angle.
+## Bright-red incoming active-radar missile warning: a bright-red wedge of equally spaced
+## short segments perpendicular to the warning's radial diameter, overlapping
+## the white annulus. White dots are drawn after red so white stays on top.
+##
+## Geometry used to be fixed in screen pixels. It is now fixed in WORLD units
+## inside the battle World (reference camera zoom 3.306666667 preserves the old
+## on-screen look). Any camera move/zoom transforms it together with the plane,
+## so its position/size relative to the aircraft never changes. Text readouts
+## (G-load, STALL, Back In, distance) remain screen-space HUDs.
 
-## Emitted once each time the white RWR annulus reaches its brightest point
-## (breath_time = 0.5*period, then every period while the warning is active).
+## Emitted once each time the white RWR annulus reaches its brightest point.
 signal lock_tone_peak()
+
+const REFERENCE_CAMERA_ZOOM := 3.306666667
 
 @export var player_path: NodePath
 @export var enemy_path: NodePath
 @export var missile_manager_path: NodePath
-@export var reference_radius_px: float = 200.0
-@export var sector_thickness_px: float = 20.0
+## Formerly 200 screen px at the reference zoom.
+@export var reference_radius_world: float = 200.0 / REFERENCE_CAMERA_ZOOM
+@export var sector_thickness_world: float = 20.0 / REFERENCE_CAMERA_ZOOM
 @export var sector_half_angle_deg: float = 20.0
-@export var dot_size_px: float = 1.0
-@export var dot_spacing_px: float = 4.0
+@export var dot_size_world: float = 1.0 / REFERENCE_CAMERA_ZOOM
+@export var dot_spacing_world: float = 4.0 / REFERENCE_CAMERA_ZOOM
 @export var breath_period_s: float = 1.0
 @export_range(0.0, 1.0, 0.01) var min_brightness: float = 0.25
 @export_range(0.0, 1.0, 0.01) var max_brightness: float = 1.0
 
 ## Incoming active-radar missile warning overlaps the white RWR annulus.
-## Its inner edge (200px) sits at the middle of the white band (190..210px).
-## The wedge apex angle stays 2.5 degrees: each cross segment at radial
-## distance r spans the rays bearing +/- 1.25 degrees and is therefore
-## perpendicular to the radial diameter. Segments are 2px thick, centres
-## 5px apart, beginning at radius 201px (inner edge 200px).
+## Formerly fixed screen values: inner edge 200px at the band middle, outer
+## 248px, 2px thick segments every 5px. All are frozen as world lengths now.
 const MISSILE_WARNING_HALF_ANGLE_DEG := 1.25
-@export var missile_warning_inner_radius_px: float = 200.0
-@export var missile_warning_outer_radius_px: float = 248.0
-@export var missile_warning_line_width_px: float = 2.0
-@export var missile_warning_line_spacing_px: float = 5.0
+@export var missile_warning_inner_radius_world: float = 200.0 / REFERENCE_CAMERA_ZOOM
+@export var missile_warning_outer_radius_world: float = 248.0 / REFERENCE_CAMERA_ZOOM
+@export var missile_warning_line_width_world: float = 2.0 / REFERENCE_CAMERA_ZOOM
+@export var missile_warning_line_spacing_world: float = 5.0 / REFERENCE_CAMERA_ZOOM
 
 const HEMISPHERE_EPSILON := 0.0001
 
@@ -63,18 +66,18 @@ func _ready() -> void:
 
 func _build_dots() -> void:
 	_dot_offsets.clear()
-	var inner := reference_radius_px - sector_thickness_px * 0.5
-	var outer := reference_radius_px + sector_thickness_px * 0.5
+	var inner := reference_radius_world - sector_thickness_world * 0.5
+	var outer := reference_radius_world + sector_thickness_world * 0.5
 	var half_angle := deg_to_rad(sector_half_angle_deg)
-	var radius := inner + dot_spacing_px * 0.5
-	var last_radius := outer - dot_spacing_px * 0.5
+	var radius := inner + dot_spacing_world * 0.5
+	var last_radius := outer - dot_spacing_world * 0.5
 	while radius <= last_radius + 0.001:
-		var arc_step := dot_spacing_px / radius
+		var arc_step := dot_spacing_world / radius
 		var count := int(floor(half_angle / arc_step + 0.0001))
 		for k in range(-count, count + 1):
 			var angle := float(k) * arc_step
 			_dot_offsets.append(Vector2(cos(angle), sin(angle)) * radius)
-		radius += dot_spacing_px
+		radius += dot_spacing_world
 
 
 func _process(delta: float) -> void:
@@ -125,7 +128,7 @@ func get_breath_alpha() -> float:
 func _draw() -> void:
 	if _player == null:
 		return
-	var center: Vector2 = _player.get_global_transform_with_canvas().origin
+	var center: Vector2 = _player.global_position
 	# Red warning is the lower layer; white RWR dots are drawn afterwards so
 	# they stay visible above the red segments where the two rings overlap.
 	_draw_missile_warnings(center)
@@ -136,7 +139,7 @@ func _draw() -> void:
 			var color := Color(1.0, 1.0, 1.0, clampf(get_breath_alpha(), 0.0, 1.0))
 			for offset in _dot_offsets:
 				var point := center + offset.rotated(base_angle)
-				draw_rect(Rect2(Vector2(round(point.x), round(point.y)), Vector2(dot_size_px, dot_size_px)), color)
+				draw_rect(Rect2(point - Vector2.ONE * dot_size_world * 0.5, Vector2.ONE * dot_size_world), color)
 
 
 func _draw_missile_warnings(center: Vector2) -> void:
@@ -155,15 +158,15 @@ func _draw_missile_warnings(center: Vector2) -> void:
 		var right_angle: float = bearing + half_angle
 		var left_ray := Vector2(cos(left_angle), sin(left_angle))
 		var right_ray := Vector2(cos(right_angle), sin(right_angle))
-		var radius: float = missile_warning_inner_radius_px + missile_warning_line_width_px * 0.5
-		while radius + missile_warning_line_width_px * 0.5 <= missile_warning_outer_radius_px + 0.0001:
+		var radius: float = missile_warning_inner_radius_world + missile_warning_line_width_world * 0.5
+		while radius + missile_warning_line_width_world * 0.5 <= missile_warning_outer_radius_world + 0.0001:
 			# Equal-radius endpoints on the two wedge rays make this segment
 			# perpendicular to the wedge's radial diameter.
 			draw_line(
 				center + left_ray * radius,
 				center + right_ray * radius,
-				GamePalette.DARK_RED,
-				missile_warning_line_width_px,
+				GamePalette.BRIGHT_RED,
+				missile_warning_line_width_world,
 				false
 			)
-			radius += missile_warning_line_spacing_px
+			radius += missile_warning_line_spacing_world

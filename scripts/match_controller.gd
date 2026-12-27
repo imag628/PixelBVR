@@ -11,7 +11,8 @@ extends Control
 ## Touch Mode steering: native screen touches are routed by TouchControls
 ## (which also owns the floating buttons and multi-touch indices). This root
 ## controller keeps a desktop mouse fallback: press/drag in the battle area
-## sets a target heading from the vector (mouse − battle-area centre). The
+## sets a target heading from the vector (mouse − aircraft's actual screen
+## position, via the SubViewport camera transform). The
 ## target persists after release so the aircraft can finish turning to it.
 const TOUCH_TARGET_DEADZONE_PX := 24.0
 
@@ -50,6 +51,10 @@ func _enter_tree() -> void:
 	var player_cannon := get_node_or_null("BattleView/BattleViewport/World/CannonManager")
 	if player_cannon != null:
 		player_cannon.set("aircraft_id", player_id)
+	# Both fighters use the same FlightController radar-lock interface; give each
+	# one the other as its nose-radar target before any _ready/physics runs.
+	player.call("set_radar_target", enemy)
+	enemy.call("set_radar_target", player)
 	if not randomize_spawns:
 		return
 	var rng := RandomNumberGenerator.new()
@@ -83,6 +88,43 @@ func _ready() -> void:
 	_player = get_node_or_null("BattleView/BattleViewport/World/PlayerFighter") as Node2D
 	_battle_view = get_node_or_null("BattleView") as Control
 	_touch_controls = get_node_or_null("TouchControls") as Control
+	if _is_ai_vs_ai_mode():
+		_attach_left_side_ai()
+
+
+func _is_ai_vs_ai_mode() -> bool:
+	if GameConfig.ai_vs_ai_mode:
+		return true
+	for arg in OS.get_cmdline_args():
+		if str(arg) == "--ai-vs-ai":
+			return true
+	for arg in OS.get_cmdline_user_args():
+		if str(arg) == "--ai-vs-ai":
+			return true
+	return false
+
+
+func _attach_left_side_ai() -> void:
+	## Spectator/debug mode: attach the same EnemyAI script to the left fighter,
+	## injecting that side's symmetric dependencies (player-owned managers and
+	## "player" chaff owner). The right fighter keeps its EnemyFighter AI.
+	if _player == null or not is_instance_valid(_player):
+		return
+	if not bool(_player.get("alive")):
+		return
+	_player.set("ai_difficulty_index", clampi(GameConfig.selected_player_ai_difficulty_index, 0, 3))
+	var world := get_node_or_null("BattleView/BattleViewport/World")
+	if world == null:
+		return
+	var options := {
+		"own_missiles": world.get_node_or_null("MissileManager"),
+		"incoming_missiles": world.get_node_or_null("EnemyMissileManager"),
+		"own_cannon": world.get_node_or_null("CannonManager"),
+		"chaff": world.get_node_or_null("ChaffField"),
+		"chaff_owner": "player",
+		"chaff_deploy_method": "try_deploy_player",
+	}
+	_player.call("attach_ai_controller", options, "PlayerAI")
 
 
 func _notification(what: int) -> void:
@@ -105,6 +147,8 @@ func _can_use_touch() -> bool:
 		return false
 	if get_tree().paused:
 		return false
+	if bool(_player.get("ai_controlled")):
+		return false
 	return bool(_player.get("alive"))
 
 
@@ -114,12 +158,23 @@ func _apply_touch_target(canvas_position: Vector2) -> bool:
 	var rect := _battle_view.get_global_rect()
 	if not rect.has_point(canvas_position):
 		return false
-	var center := rect.position + rect.size * 0.5
-	var offset := canvas_position - center
-	if offset.length() < TOUCH_TARGET_DEADZONE_PX:
+	var viewport := _battle_view.get_node_or_null("BattleViewport") as SubViewport
+	if viewport == null:
 		return false
-	# Camera ignores rotation and looks straight down at the player at the
-	# battle-area centre, so screen direction == world direction here.
+	# Steering is relative to the aircraft's ACTUAL projected position, not the
+	# battle-area centre: the inertial camera lets the aircraft sit ahead of /
+	# sideways from the camera centre. Map the pointer through the SubViewport
+	# canvas transform back into world space for an exact heading.
+	var view_size := Vector2(viewport.size)
+	var input_view := (canvas_position - rect.position) / rect.size * view_size
+	var canvas_transform := viewport.get_canvas_transform()
+	var player_view := canvas_transform * _player.global_position
+	if input_view.distance_to(player_view) < TOUCH_TARGET_DEADZONE_PX:
+		return false
+	var world_point := canvas_transform.affine_inverse() * input_view
+	var offset := world_point - _player.global_position
+	if offset.length_squared() <= 0.000001:
+		return false
 	_player.call("set_touch_target_heading", offset.angle())
 	return true
 

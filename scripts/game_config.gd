@@ -3,10 +3,16 @@ extends RefCounted
 
 ## Difficulty selected on the solo menu for the next battle. CLI overrides win.
 static var selected_ai_difficulty_index: int = 1
+## Left-side AI difficulty used only by Debug → AI VS AI (right side keeps
+## selected_ai_difficulty_index used by normal Classic 1v1).
+static var selected_player_ai_difficulty_index: int = 1
 ## Per-battle aircraft choices. Solo page uses the default F-35A for both sides;
 ## Quickstart picks each side randomly from the available aircraft IDs.
 static var selected_player_aircraft_id: String = DEFAULT_AIRCRAFT_ID
 static var selected_ai_aircraft_id: String = DEFAULT_AIRCRAFT_ID
+## Spectator/debug mode: both fighters are AI-controlled in the next battle.
+## Session-only; normal Quickstart/Solo starts explicitly clear it.
+static var ai_vs_ai_mode: bool = false
 
 ## Aircraft and missile definitions come from user-editable JSON files in the
 ## game directory: <game dir>/config/aircraft.json and missiles.json.
@@ -22,7 +28,7 @@ const BUNDLED_MISSILE_PATH := "res://config/missiles.json"
 const CONFIG_ERROR_REPORT_NAME := "config_errors.txt"
 const EXPECTED_SCHEMA_VERSION := 1
 const DEFAULT_AIRCRAFT_ID := "f35a_current"
-const DEFAULT_MISSILE_ID := "missile_c100"
+const DEFAULT_MISSILE_ID := "aim_120d"
 
 # Global rules (fixed, not in JSON).
 const THROTTLE_RATE_PERCENT_PER_SECOND := 100.0
@@ -36,7 +42,6 @@ const MISSILE_LAUNCH_COOLDOWN_SECONDS := 1.0
 const CHAFF_RELEASE_COOLDOWN_SECONDS := 0.5
 const LOCK_REQ_START_KM := 1.0
 const LOCK_REQ_CURVE_POWER := 3.0
-const LOCK_CAPABILITY_BASE_SCALE := 1.21
 const DEEP_STALL_TIME_LIMIT_SECONDS := 5.0
 const DEEP_STALL_LIFT_POWER := 4.0
 const DEEP_STALL_RECOVERY_MARGIN_KMH := 10.0

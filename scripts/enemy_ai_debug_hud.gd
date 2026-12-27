@@ -34,7 +34,7 @@ func _draw() -> void:
 	if ai == null or not is_instance_valid(ai) or not ai.has_method("get_debug_snapshot"):
 		return
 	var d: Dictionary = ai.call("get_debug_snapshot")
-	var font := ThemeDB.fallback_font
+	var font := UiFont.font()
 	var color := Color(0.72, 0.86, 1.0, 0.95)
 	var x := 20.0
 	var y := 1125.0
@@ -48,4 +48,4 @@ func _draw() -> void:
 		"MEM %s  HINT %.1f  FIGHTED %s" % [str(d.get("last_known_kind", "-")), float(d.get("hint_timer", 0.0)), str(d.get("gunfight_started", false))],
 	]
 	for i in range(lines.size()):
-		draw_string(font, Vector2(x, y + i * 15.0), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, color)
+		draw_string(font, Vector2(x, y + i * 15.0), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, color)

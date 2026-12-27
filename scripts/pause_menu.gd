@@ -200,9 +200,7 @@ func _window_rect() -> Rect2:
 
 
 func _text_width(text: String, pixel_scale: float) -> float:
-	if text.is_empty():
-		return 0.0
-	return (text.length() * 6.0 - 1.0) * pixel_scale
+	return UiFont.text_width(text, pixel_scale)
 
 
 func _draw() -> void:
@@ -234,7 +232,7 @@ func _draw() -> void:
 			_draw_border(rect, BUTTON_BORDER_PX, GamePalette.WHITE)
 		var label: String = BUTTON_LABELS[index]
 		var label_width := _text_width(label, BUTTON_PIXEL_SCALE)
-		var label_height := 5.0 * BUTTON_PIXEL_SCALE
+		var label_height := UiFont.pixel_height(BUTTON_PIXEL_SCALE)
 		var label_origin := Vector2(
 			rect.position.x + (rect.size.x - label_width) * 0.5,
 			rect.position.y + (rect.size.y - label_height) * 0.5
@@ -250,12 +248,4 @@ func _draw_border(rect: Rect2, thickness: float, color: Color) -> void:
 
 
 func _draw_text(text: String, origin: Vector2, pixel_scale: float, color: Color) -> void:
-	var cursor_x := origin.x
-	for i in range(text.length()):
-		var glyph: Array = GLYPHS.get(text[i], [])
-		for row in range(glyph.size()):
-			var bits: String = glyph[row]
-			for col in range(bits.length()):
-				if bits[col] == "1":
-					draw_rect(Rect2(cursor_x + col * pixel_scale, origin.y + row * pixel_scale, pixel_scale, pixel_scale), color)
-		cursor_x += 6.0 * pixel_scale
+	UiFont.draw_top_left(self, text, origin, pixel_scale, color)

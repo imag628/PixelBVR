@@ -74,25 +74,17 @@ func _draw() -> void:
 	if alpha <= 0.0:
 		return
 	var color := Color(1.0, 1.0, 1.0, alpha)
-	var glyph_height := GLYPH_H * pixel_scale
-	var text_width := ((notice_text.length() * CELL_ADVANCE) - 1.0) * pixel_scale
-	# Same centered anchor and font as LockHud's distance line, then one row
-	# (CELL_ADVANCE * pixel_scale = 42 px) lower.
+	var glyph_height := UiFont.pixel_height(pixel_scale)
+	var text_width := UiFont.text_width(notice_text, pixel_scale)
+	# Same centered anchor as LockHud's distance line, then one text row plus a
+	# small gap lower (Fusion ink height 35 px + 7 px gap at pixel_scale 7).
 	var distance_top := size.y * distance_vertical_fraction - glyph_height * 0.5
 	var origin := Vector2(
 		size.x * 0.5 - text_width * 0.5,
-		distance_top + CELL_ADVANCE * pixel_scale
+		distance_top + UiFont.pixel_height(pixel_scale) + 7.0
 	)
 	_draw_text(notice_text, origin, color)
 
 
 func _draw_text(text: String, origin: Vector2, color: Color) -> void:
-	var cursor_x := origin.x
-	for i in range(text.length()):
-		var glyph: Array = GLYPHS.get(text[i], [])
-		for row in range(glyph.size()):
-			var bits: String = glyph[row]
-			for col in range(bits.length()):
-				if bits[col] == "1":
-					draw_rect(Rect2(cursor_x + col * pixel_scale, origin.y + row * pixel_scale, pixel_scale, pixel_scale), color)
-		cursor_x += CELL_ADVANCE * pixel_scale
+	UiFont.draw_top_left(self, text, origin, pixel_scale, color)

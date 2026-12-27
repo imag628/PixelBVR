@@ -77,7 +77,7 @@ Esc 与 Enter 是固定保留键，不能绑定给战斗操作。
 - 编辑 exe 同目录 config/aircraft.json：飞机飞行性能、导弹挂载数量、机炮、雷达、RWR、箔条等。
 - 编辑 exe 同目录 config/missiles.json：导弹动力、机动、导引头、质量品控、战斗部等。
 - 修改前请备份；保存为 UTF-8 的合法 JSON，然后完全退出并重启游戏。
-- 不要修改 schema_version 或默认条目 id（f35a_current / missile_c100）。
+- 不要修改 schema_version 或默认条目 id（f35a_current / aim_120d）。
 - 如果 JSON 写坏：游戏会回退到内置默认配置，在 config/config_errors.txt 写明原因，
   并在主菜单底部显示红色 CONFIG ERROR。
 - 字段说明与示例见 config/README.txt。

@@ -11,14 +11,14 @@
 2. **solo** — 可用；进入单人游戏流程（classic/creative、1v1难度等）。
 3. **lan** — **置灰、不可用**；未来局域网联机预留入口，现阶段仅占位显示。
 4. **aircrafts** — **置灰、不可用**；未来游戏内创建/修改飞机、导弹配置的预留入口，现阶段仅占位显示。
-5. **debug** — **置灰、不可用，且仅在调试模式开启时显示**（2026-12-26 新增）；未来调试专属页面入口，目前仅占位显示。调试模式关闭时整项隐藏，SETTINGS/EXIT 自动上移。
+5. **debug** — **仅在调试模式开启时显示且可用**（2026-12-26 新增）；进入 Debug 专属页（当前含 `AI VS AI` 与 `BACK`）。调试模式关闭时整项隐藏，SETTINGS/EXIT 自动上移。
 6. **settings** — **已开放可用**（2026-12-25 实装）；进入设置页，含主音量、窗口/全屏、TOUCH MODE、键位绑定子页。
 7. **exit** — 可用；退出游戏（是否加确认框后续定）。
 
 ### 已确认的占位规则
 
 - `lan` 与 `aircrafts` 先作为**可见但灰掉**的主菜单选项保留；不可被选中/激活，不进入子页面、不弹出“功能未开放”提示（是否提示后续可再定），也不隐藏。
-- 当前可用项为 `quickstart / solo / settings / exit`；`lan / aircrafts` 始终置灰，`debug` 仅在调试模式开启时出现并置灰。
+- 可用项：`quickstart / solo / settings / exit`；调试模式开启时额外有可用的 `debug`。`lan / aircrafts` 始终置灰。`debug` 仅在调试模式开启时出现。
 - 当前只确定选项结构；菜单是否支持鼠标/键盘、默认选中哪项、标签最终是英文还是中文、像素美术与布局都不在本轮决定范围。
 - 主菜单为独立于局内暂停菜单、阵亡菜单的顶层入口；局内返回主菜单与退出确认等后续结合实际实现再细化。
 
@@ -108,3 +108,5 @@ solo 下分两大模式类别：
 - QUICKSTART（2026-12-26 晚）：主菜单第一项、默认选中；直接进入 Classic 1v1。双方机型独立从 `GameConfig.get_aircraft_ids()` 随机（当前仅 `f35a_current`）；玩家/AI 选中 ID 分别写入 `GameConfig.selected_player_aircraft_id / selected_ai_aircraft_id`，由 `match_controller._enter_tree()` 应用到双方 `aircraft_id` 与玩家 CannonManager。AI难度读取 `GameSettings.last_classic_1v1_difficulty_index`（`user://settings.cfg` `[gameplay] last_classic_1v1_difficulty`，默认 REALISTIC/1）；Solo 难度切换/开始与 Quickstart 开始均保存；主菜单现为 QUICKSTART/SOLO/LAN/AIRCRAFTS/SETTINGS/EXIT 六项。预览 [main_menu_preview.png](main_menu_preview.png)。
 - 调试模式（2026-12-26 晚）：主菜单顶层按 **Ctrl+Shift+D** 切换本次运行的 `GameSettings.debug_mode`（默认 OFF，不落盘、重启必为 OFF，同进程返回主菜单/重开保持）。开启时版本号下方显示橙色 `DEBUG MODE ON`（预览 [main_menu_debug_preview.png](main_menu_debug_preview.png)）；主菜单新增灰掉的 `DEBUG` 项（AIRCRAFTS 与 SETTINGS 之间），专属页面未开放。局内 `AIDebugHud` 与 `EnemyMissileReadout` 仅在 debug_mode ON 时可见/绘制，关闭时均隐藏。
 - 修正（2026-12-26 晚）：**DEBUG 选项只在调试模式开启时显示**；调试模式关闭时该项完全不绘制、不可悬停/点击（`_button_rect` 返回屏外），`_visible_item_indices()` 用于显示与导航顺序，SETTINGS/EXIT 自动上移两项；开启时按正常7项显示，DEBUG 仍置灰。普通主菜单预览 `main_menu_preview.png`（六项，无 DEBUG），开启调试预览 `main_menu_debug_preview.png`（七项，DEBUG 灰显 + 橙色 DEBUG MODE ON）。
+- AI VS AI / Debug 页（2026-12-26 晚）：调试模式开启时 DEBUG 选项启用（白字），进入 Page.DEBUG：`DEBUG` 标题、`AI VS AI`（默认选中）、`BACK`，支持鼠标/键盘/确认点击音；预览 `debug_page_preview.png`。`AI VS AI` 使用随机可用机型与上次 Classic 1v1 难度进入 `GameConfig.ai_vs_ai_mode=true` 的战斗，双方均为 AI（左侧 PlayerFighter 挂同一 EnemyAI 并注入 player 侧 manager/chaff owner，右侧仍 EnemyFighter）；观战沿用现有相机/HUD（左槽位视角），触屏悬浮按钮/鼠标转向自动隐藏。预览 `ai_vs_ai_preview.png`。正常 Solo/Quickstart 启动会清除该标志。
+- AI VS AI 双栏选择（2026-12-26 晚）：Debug 页右侧为 `LEFT AI` / `RIGHT AI` 两栏，每栏各有 `AIRCRAFT` 与 `DIFFICULTY` 的 `< 值 >` 循环选择器；左侧保留 `AI VS AI`（默认焦点0）与 `BACK`（焦点6），右下 `START`（焦点5）。焦点顺序 0..6；鼠标点箭头或值区、键盘 W/S 移动焦点、A/D 调值、Enter/Space 确认并播放点击音；单机型时左右箭头置灰。`_debug_left/right_aircraft_index` 从可用 `GameConfig.get_aircraft_ids()` 循环；左机型→`selected_player_aircraft_id`，右机型→`selected_ai_aircraft_id`；左难度→`GameConfig.selected_player_ai_difficulty_index`（左 AI），右难度→`selected_ai_difficulty_index`（右 EnemyFighter）；`_begin_battle(right, false)` 不写回上次 Classic 1v1 难度。两栏默认均继承上次 Classic 难度和默认机型，页内选择在本局/本次菜单内保留。预览 `debug_page_preview.png`（示意 Left FullSim / Right ExPower）。

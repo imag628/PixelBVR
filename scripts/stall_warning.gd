@@ -14,7 +14,9 @@ var _shake_time: float = 0.0
 
 const GLYPH_H := 5
 const CELL_ADVANCE := 6.0
-const LINE_PITCH_PX := 48.0
+## Vertical gap from the G-load line centre. Fusion at pixel_scale 8 has a
+## 48px cap height, so 72px leaves a clear 24px gap instead of touching.
+const LINE_PITCH_PX := 72.0
 
 const GLYPHS := {
 	"S": ["01111", "10000", "01110", "00001", "11110"],
@@ -70,8 +72,8 @@ func _draw() -> void:
 
 	var seconds_left := maxi(int(ceil(maxf(_remaining_seconds(), 0.0))), 0)
 	var text := "STALL : %ds" % seconds_left
-	var glyph_height := GLYPH_H * pixel_scale
-	var text_width := ((text.length() * CELL_ADVANCE) - 1.0) * pixel_scale
+	var glyph_height := UiFont.pixel_height(pixel_scale)
+	var text_width := UiFont.text_width(text, pixel_scale)
 	# GLoadReadout sits at 25% of the battle height; one line (48 px) above it.
 	# Centering uses the full "STALL : Ns" width, including digit/colon cells.
 	var center := Vector2(size.x * 0.5, size.y * 0.25 - LINE_PITCH_PX)
@@ -81,12 +83,4 @@ func _draw() -> void:
 
 
 func _draw_text(text: String, origin: Vector2, color: Color) -> void:
-	var cursor_x := origin.x
-	for i in range(text.length()):
-		var glyph: Array = GLYPHS.get(text[i], [])
-		for row in range(glyph.size()):
-			var bits: String = glyph[row]
-			for col in range(bits.length()):
-				if bits[col] == "1":
-					draw_rect(Rect2(cursor_x + col * pixel_scale, origin.y + row * pixel_scale, pixel_scale, pixel_scale), color)
-		cursor_x += CELL_ADVANCE * pixel_scale
+	UiFont.draw_top_left(self, text, origin, pixel_scale, color)

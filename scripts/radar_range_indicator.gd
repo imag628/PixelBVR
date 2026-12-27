@@ -1,21 +1,24 @@
-extends Control
+extends Node2D
 
-## Screen-space radar boundary indicator, fixed in screen pixels.
+## World-space radar boundary rays attached to the player aircraft.
 ##
-## This Control sits outside the battle SubViewport, so Camera2D zoom never
-## changes the length or thickness of the two 2 km indicator dashes. It reads
-## the live PlayerFighter position/heading and the Radar node's configured
-## half-angle (1..180 degrees), then draws both boundary rays from the
-## fighter's projected screen point.
-## Any other constant-on-screen-size UI marker should also live in this layer.
+## Formerly a screen-space HUD drawing fixed 160px rays. Now drawn inside the
+## battle World with fixed WORLD length/thickness; the camera transforms it like
+## the aircraft itself. The rays are recomputed from the live aircraft position
+## and heading every frame, so moving/zooming any camera never changes their
+## offsets or size relative to the aircraft. Geometry preserves the reference
+## camera look by converting old screen pixels at zoom 3.306666667 to world px.
+
+const REFERENCE_CAMERA_ZOOM := 3.306666667
 
 @export var player_path: NodePath
-@export_range(40.0, 600.0, 1.0) var indicator_length_px: float = 160.0
-@export_range(2.0, 32.0, 0.5) var dash_near_px: float = 12.0
-@export_range(2.0, 32.0, 0.5) var dash_far_px: float = 5.0
-@export_range(2.0, 32.0, 0.5) var gap_near_px: float = 4.0
-@export_range(2.0, 32.0, 0.5) var gap_far_px: float = 14.0
-@export_range(1.0, 8.0, 0.5) var line_width_px: float = 2.0
+## Formerly 160 px on screen at the reference zoom.
+@export var indicator_length_world: float = 160.0 / REFERENCE_CAMERA_ZOOM
+@export var dash_near_world: float = 12.0 / REFERENCE_CAMERA_ZOOM
+@export var dash_far_world: float = 5.0 / REFERENCE_CAMERA_ZOOM
+@export var gap_near_world: float = 4.0 / REFERENCE_CAMERA_ZOOM
+@export var gap_far_world: float = 14.0 / REFERENCE_CAMERA_ZOOM
+@export var line_width_world: float = 2.0 / REFERENCE_CAMERA_ZOOM
 
 var _player: Node2D
 var _radar: Node2D
@@ -37,12 +40,10 @@ func _process(_delta: float) -> void:
 func _draw() -> void:
 	if _player == null or _radar == null:
 		return
-
-	# Project the point mass and its nose-up forward vector into the battle
-	# subviewport's pixel coordinates. This stays correct under camera zoom.
-	var world_to_canvas := _player.get_global_transform_with_canvas()
-	var center := world_to_canvas.origin
-	var forward := (-world_to_canvas.y).normalized()
+	# World coordinates: this node lives in World with identity transform, so
+	# its local drawing space is the battle world, transformed by any camera.
+	var center: Vector2 = _player.global_position
+	var forward := Vector2.UP.rotated(_player.global_rotation)
 	var half_angle := deg_to_rad(float(_radar.get("search_half_angle_deg")))
 	var white := Color(1.0, 1.0, 1.0, 1.0)
 
@@ -52,12 +53,10 @@ func _draw() -> void:
 
 func _draw_dashed_ray(origin: Vector2, direction: Vector2, color: Color) -> void:
 	var cursor := 0.0
-	while cursor < indicator_length_px:
-		# Same white ink the whole way; only the dash pattern loses density
-		# toward the far end (dashes shorten, gaps grow). No colour gradient.
-		var t := clampf(cursor / indicator_length_px, 0.0, 1.0)
-		var dash_length := lerpf(dash_near_px, dash_far_px, t)
-		var gap_length := lerpf(gap_near_px, gap_far_px, t)
-		var segment_end := minf(cursor + dash_length, indicator_length_px)
-		draw_line(origin + direction * cursor, origin + direction * segment_end, color, line_width_px, false)
+	while cursor < indicator_length_world:
+		var t := clampf(cursor / indicator_length_world, 0.0, 1.0)
+		var dash_length := lerpf(dash_near_world, dash_far_world, t)
+		var gap_length := lerpf(gap_near_world, gap_far_world, t)
+		var segment_end := minf(cursor + dash_length, indicator_length_world)
+		draw_line(origin + direction * cursor, origin + direction * segment_end, color, line_width_world, false)
 		cursor = segment_end + gap_length

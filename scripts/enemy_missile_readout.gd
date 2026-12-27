@@ -81,12 +81,4 @@ func _draw() -> void:
 
 
 func _draw_text(text: String, origin: Vector2, color: Color) -> void:
-	var cursor_x := origin.x
-	for i in range(text.length()):
-		var glyph: Array = GLYPHS.get(text[i], [])
-		for row in range(glyph.size()):
-			var bits: String = glyph[row]
-			for col in range(bits.length()):
-				if bits[col] == "1":
-					draw_rect(Rect2(cursor_x + col * pixel_scale, origin.y + row * pixel_scale, pixel_scale, pixel_scale), color)
-		cursor_x += 6.0 * pixel_scale
+	UiFont.draw_top_left(self, text, origin, pixel_scale, color)

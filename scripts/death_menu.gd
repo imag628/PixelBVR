@@ -46,13 +46,11 @@ const BUTTON_GAP := 22.0
 const TITLE_PIXEL_SCALE := 32.0
 const BUTTON_PIXEL_SCALE := 6.0
 
-## Battle-area HUD Controls to hide when the Splashed fade starts. The radar
-## range dashes (RadarRangeIndicator) hide immediately on explosion instead;
-## BattleFrame intentionally stays visible behind the mask for the entire death
-## flow. Left-side minimap/status readouts remain behind the same dim mask too.
+## Root screen-space HUD Controls to hide when the Splashed fade starts. All
+## aircraft-attached world markers hide immediately on explosion. BattleFrame
+## intentionally stays visible behind the mask for the entire death flow.
+## Left-side readouts remain behind the same dim mask too.
 const BATTLE_HUD_NAMES := [
-	"RwrHud",
-	"CannonReticleHud",
 	"LockHud",
 	"GLoadReadout",
 	"StallWarning",
@@ -60,6 +58,9 @@ const BATTLE_HUD_NAMES := [
 	"DestroyedTargetNotice",
 	"WeaponSwitchNotice",
 ]
+const WORLD_ROOT_PATH := "BattleView/BattleViewport/World"
+## Every aircraft-attached marker disappears together with the explosion.
+const WORLD_MARKER_NAMES := ["RadarRangeIndicator", "RwrHud", "CannonReticleHud", "LockBearing"]
 
 @export var player_path: NodePath
 @export var death_delay_seconds: float = 1.0
@@ -92,7 +93,7 @@ func _on_player_destroyed(_world_position: Vector2) -> void:
 func _begin_death_transition() -> void:
 	if _state != State.HIDDEN:
 		return
-	_hide_radar_range_indicator_immediately()
+	_hide_world_markers_immediately()
 	_state = State.DELAY
 	_state_time = 0.0
 	_menu_open = false
@@ -145,15 +146,19 @@ func _hide_battle_hud() -> void:
 			item.visible = false
 
 
-## The two radar-range dashed rays belong to the destroyed aircraft and must
-## disappear with its explosion, not wait for the 1 s death delay/menu fade.
-func _hide_radar_range_indicator_immediately() -> void:
+## All aircraft-attached world markers belong to the destroyed aircraft and
+## disappear in the same call as its explosion, not at the death-delay/fade.
+func _hide_world_markers_immediately() -> void:
 	var parent := get_parent()
 	if parent == null:
 		return
-	var indicator := parent.get_node_or_null(NodePath("RadarRangeIndicator")) as CanvasItem
-	if indicator != null:
-		indicator.visible = false
+	var world := parent.get_node_or_null(NodePath(WORLD_ROOT_PATH))
+	if world == null:
+		return
+	for node_name in WORLD_MARKER_NAMES:
+		var marker := world.get_node_or_null(NodePath(node_name)) as CanvasItem
+		if marker != null:
+			marker.visible = false
 
 
 func _input(event: InputEvent) -> void:
@@ -268,9 +273,7 @@ func _button_at(point: Vector2) -> int:
 
 
 func _text_width(text: String, pixel_scale: float) -> float:
-	if text.is_empty():
-		return 0.0
-	return (text.length() * 6.0 - 1.0) * pixel_scale
+	return UiFont.text_width(text, pixel_scale)
 
 
 func _draw() -> void:
@@ -279,7 +282,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.0, 0.0, 0.65))
 
 	var title_width := _text_width(TITLE, TITLE_PIXEL_SCALE)
-	var title_height := 5.0 * TITLE_PIXEL_SCALE
+	var title_height := UiFont.pixel_height(TITLE_PIXEL_SCALE)
 	_draw_text(
 		TITLE,
 		Vector2((size.x - title_width) * 0.5, (size.y - title_height) * 0.5),
@@ -296,7 +299,7 @@ func _draw() -> void:
 			_draw_border(rect, BUTTON_BORDER_PX, GamePalette.WHITE)
 		var label: String = BUTTON_LABELS[index]
 		var label_width := _text_width(label, BUTTON_PIXEL_SCALE)
-		var label_height := 5.0 * BUTTON_PIXEL_SCALE
+		var label_height := UiFont.pixel_height(BUTTON_PIXEL_SCALE)
 		var label_origin := Vector2(
 			rect.position.x + (rect.size.x - label_width) * 0.5,
 			rect.position.y + (rect.size.y - label_height) * 0.5
@@ -312,12 +315,4 @@ func _draw_border(rect: Rect2, thickness: float, color: Color) -> void:
 
 
 func _draw_text(text: String, origin: Vector2, pixel_scale: float, color: Color) -> void:
-	var cursor_x := origin.x
-	for i in range(text.length()):
-		var glyph: Array = GLYPHS.get(text[i], [])
-		for row in range(glyph.size()):
-			var bits: String = glyph[row]
-			for col in range(bits.length()):
-				if bits[col] == "1":
-					draw_rect(Rect2(cursor_x + col * pixel_scale, origin.y + row * pixel_scale, pixel_scale, pixel_scale), color)
-		cursor_x += 6.0 * pixel_scale
+	UiFont.draw_top_left(self, text, origin, pixel_scale, color)

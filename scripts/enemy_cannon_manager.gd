@@ -10,7 +10,6 @@ signal cannon_hit_player(hit_position: Vector2)
 
 @export var enemy_path: NodePath
 @export var player_path: NodePath
-@export var tracer_color: Color = Color(1.0, 0.55, 0.35, 1.0)
 
 const HEAT_EPSILON := 0.0001
 const FIRE_TIMER_EPSILON := 0.00001
@@ -186,8 +185,9 @@ func _draw() -> void:
 	for bullet in _bullets:
 		var pos: Vector2 = bullet["position"]
 		var vel: Vector2 = bullet["velocity"]
-		var tail := pos - vel.normalized() * 10.0
-		draw_line(tail, pos, tracer_color, 2.0, true)
+		# Same white tracer as the player's cannon: one world pixel wide, four
+		# world pixels long, no antialiasing.
+		draw_line(pos - vel.normalized() * 4.0, pos, GamePalette.WHITE, 1.0, false)
 
 
 func get_bullet_count() -> int:

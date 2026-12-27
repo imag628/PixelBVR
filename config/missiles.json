@@ -2,9 +2,9 @@
   "schema_version": 1,
   "missiles": [
     {
-      "id": "missile_c100",
-      "display_name": "C-100 主动雷达导弹（当前标准）",
-      "description": "当前唯一在用的主动雷达空空导弹；C=100、有数据链与近炸引信",
+      "id": "aim_120d",
+      "display_name": "AIM-120D",
+      "description": "主动雷达空空导弹；具备数据链与近炸引信",
       "visual": {
         "boost_sprite": "res://assets/sprites/missile_boost.png",
         "glide_sprite": "res://assets/sprites/missile_glide.png",
@@ -34,7 +34,7 @@
         "quality_roll_min": 0.8,
         "quality_roll_max": 1.2,
         "required_dv_min_kmh": 20.0,
-        "required_dv_max_kmh": 193.6,
+      "required_dv_max_kmh": 300.0,
         "low_quality_grace_seconds": 3.0
       },
       "warhead": {

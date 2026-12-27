@@ -11,7 +11,7 @@ const MENU_CLICK_VOLUME_DB := -5.0
 
 const TITLE_ORIGIN := Vector2(400.0, 130.0)
 const TITLE_SCALE := 15.0
-const VERSION_ORIGIN := Vector2(408.0, 235.0)
+const VERSION_ORIGIN := Vector2(408.0, 245.0)
 const VERSION_SCALE := 4.0
 const BUTTON_LABEL_X := 485.0
 const BUTTON_ARROW_X := 415.0
@@ -31,13 +31,13 @@ const ITEMS := [
 	{"id": "quickstart", "label": "QUICKSTART", "enabled": true},
 	{"id": "solo", "label": "SOLO", "enabled": true},
 	{"id": "lan", "label": "LAN", "enabled": false},
-	{"id": "aircrafts", "label": "AIRCRAFTS", "enabled": false},
-	{"id": "debug", "label": "DEBUG", "enabled": false},
+	{"id": "aircrafts", "label": "AIRCRAFTS", "enabled": true},
+	{"id": "debug", "label": "DEBUG", "enabled": true},
 	{"id": "settings", "label": "SETTINGS", "enabled": true},
 	{"id": "exit", "label": "EXIT", "enabled": true},
 ]
 const DIFFICULTIES := ["ARCADE", "REALISTIC", "FULLSIM", "EXPOWER"]
-enum Page { MAIN, SOLO, SETTINGS, KEYS }
+enum Page { MAIN, SOLO, SETTINGS, KEYS, DEBUG, AIRCRAFTS, CONFIG }
 
 const SOLO_LEFT_X := 485.0
 const SOLO_SUB_X := 535.0
@@ -67,6 +67,33 @@ const KEYS_LABEL_X := 500.0
 const KEYS_KEYBOX_X := 1420.0
 const KEYS_KEYBOX_W := 480.0
 const KEYS_BACK_RECT := Rect2(440.0, 1160.0, 300.0, 70.0)
+## Aircrafts browser: two independent vertical lists (aircraft / missiles).
+const AIRCRAFTS_LEFT_X := 80.0
+const AIRCRAFTS_RIGHT_X := 1320.0
+const AIRCRAFTS_COL_W := 1160.0
+const AIRCRAFTS_HEADER_Y := 390.0
+const AIRCRAFTS_VIEW_TOP := 480.0
+const AIRCRAFTS_VIEW_H := 760.0
+const AIRCRAFTS_ITEM_H := 128.0
+const AIRCRAFTS_ITEM_GAP := 24.0
+const AIRCRAFTS_ITEM_STRIDE := AIRCRAFTS_ITEM_H + AIRCRAFTS_ITEM_GAP
+const AIRCRAFTS_NAME_PAD_X := 44.0
+const AIRCRAFTS_WHEEL_STEP := 110.0
+const AIRCRAFTS_BACK_RECT := Rect2(440.0, 1268.0, 520.0, 88.0)
+## CONFIG editor: two-line parameter rows on the left, right-aligned value boxes.
+const CONFIG_TITLE_ORIGIN := Vector2(80.0, 62.0)
+const CONFIG_SUBTITLE_ORIGIN := Vector2(82.0, 140.0)
+const CONFIG_VIEW_X := 80.0
+const CONFIG_VIEW_W := 2400.0
+const CONFIG_VIEW_TOP := 220.0
+const CONFIG_VIEW_H := 990.0
+const CONFIG_ROW_H := 90.0
+const CONFIG_TEXT_X := 100.0
+const CONFIG_VALUE_X := 1720.0
+const CONFIG_VALUE_W := 760.0
+const CONFIG_VALUE_H := 62.0
+const CONFIG_BACK_RECT := Rect2(80.0, 1272.0, 320.0, 88.0)
+const CONFIG_APPLY_RECT := Rect2(2090.0, 1272.0, 390.0, 88.0)
 
 const GLYPHS := {
 	"A": ["01110", "10001", "11111", "10001", "10001"],
@@ -124,6 +151,36 @@ var _settings_focus: int = 0
 var _settings_dragging_volume: bool = false
 var _keys_focus: int = 0
 var _waiting_binding: int = -1
+var _debug_focus: int = 0
+var _debug_left_aircraft_index: int = 0
+var _debug_right_aircraft_index: int = 0
+var _debug_left_difficulty_index: int = 1
+var _debug_right_difficulty_index: int = 1
+var _aircrafts_focus_list: int = 0
+var _aircrafts_selected: Array[int] = [0, 0]
+var _aircrafts_scrolls: Array[float] = [0.0, 0.0]
+var _aircrafts_dragging_list: int = -1
+var _aircrafts_drag_start_y: float = 0.0
+var _aircrafts_drag_start_scroll: float = 0.0
+var _aircrafts_press_list: int = -1
+var _aircrafts_press_index: int = -1
+var _aircrafts_drag_moved: bool = false
+var _aircrafts_back_hover: bool = false
+var _config_list: int = 0
+var _config_item_id: String = ""
+var _config_entries: Array[Dictionary] = []
+var _config_selected_index: int = 0
+var _config_scroll: float = 0.0
+var _config_editing_index: int = -1
+var _config_line_edit: LineEdit
+var _config_status_text: String = ""
+var _config_status_error: bool = false
+var _config_dragging: bool = false
+var _config_drag_start_y: float = 0.0
+var _config_drag_start_scroll: float = 0.0
+var _config_drag_moved: bool = false
+var _config_back_hover: bool = false
+var _config_apply_hover: bool = false
 var _battle_start_pending: bool = false
 var _exit_pending: bool = false
 var _menu_click_player: AudioStreamPlayer
@@ -145,6 +202,12 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_selected = 0
 	_difficulty_index = clampi(GameSettings.last_classic_1v1_difficulty_index, 0, DIFFICULTIES.size() - 1)
+	_debug_left_difficulty_index = _difficulty_index
+	_debug_right_difficulty_index = _difficulty_index
+	var debug_ids := GameConfig.get_aircraft_ids()
+	var default_aircraft_index := maxi(0, debug_ids.find(GameConfig.DEFAULT_AIRCRAFT_ID))
+	_debug_left_aircraft_index = default_aircraft_index
+	_debug_right_aircraft_index = default_aircraft_index
 	_dust_rng.randomize()
 	_dust_offset = Vector2(
 		_dust_rng.randf_range(0.0, DUST_SPACING_PX),
@@ -153,6 +216,7 @@ func _ready() -> void:
 	var angle := _dust_rng.randf_range(0.0, TAU)
 	var speed := _dust_rng.randf_range(DUST_DRIFT_SPEED_MIN_PX_S, DUST_DRIFT_SPEED_MAX_PX_S)
 	_dust_velocity = Vector2(cos(angle), sin(angle)) * speed
+	_create_config_line_edit()
 
 
 func _process(delta: float) -> void:
@@ -199,6 +263,17 @@ func _move_selection(direction: int) -> void:
 	queue_redraw()
 
 
+func _input(event: InputEvent) -> void:
+	# Escape always leaves CONFIG directly, even while the inline LineEdit has
+	# focus. Nothing is committed or written on this path.
+	if _page == Page.CONFIG and event is InputEventKey and event.pressed and not event.echo:
+		var key := int(event.keycode)
+		var physical_key := int(event.physical_keycode)
+		if key == KEY_ESCAPE or physical_key == KEY_ESCAPE:
+			_config_exit_discard()
+			get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key: int = int(event.keycode)
@@ -210,6 +285,23 @@ func _unhandled_input(event: InputEvent) -> void:
 			GameSettings.debug_mode = not GameSettings.debug_mode
 			_play_menu_click()
 			queue_redraw()
+			get_viewport().set_input_as_handled()
+			return
+		if _page == Page.DEBUG:
+			if key == KEY_ESCAPE or key == KEY_BACKSPACE:
+				_return_to_main()
+			elif key == KEY_UP or key == KEY_W:
+				_debug_focus = posmod(_debug_focus - 1, 7)
+				queue_redraw()
+			elif key == KEY_DOWN or key == KEY_S:
+				_debug_focus = posmod(_debug_focus + 1, 7)
+				queue_redraw()
+			elif key == KEY_LEFT or key == KEY_A:
+				_debug_adjust(_debug_focus, -1)
+			elif key == KEY_RIGHT or key == KEY_D:
+				_debug_adjust(_debug_focus, 1)
+			elif key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_SPACE:
+				_debug_activate()
 			get_viewport().set_input_as_handled()
 			return
 		if _page == Page.SETTINGS:
@@ -270,6 +362,47 @@ func _unhandled_input(event: InputEvent) -> void:
 				queue_redraw()
 			get_viewport().set_input_as_handled()
 			return
+		if _page == Page.AIRCRAFTS:
+			if key == KEY_ESCAPE or key == KEY_BACKSPACE:
+				_return_to_main()
+			elif key == KEY_UP or key == KEY_W:
+				_aircrafts_move_selection(-1)
+			elif key == KEY_DOWN or key == KEY_S:
+				_aircrafts_move_selection(1)
+			elif key == KEY_LEFT or key == KEY_A:
+				_aircrafts_switch_list(-1)
+			elif key == KEY_RIGHT or key == KEY_D:
+				_aircrafts_switch_list(1)
+			elif key == KEY_PAGEUP:
+				_aircrafts_move_selection(-5)
+			elif key == KEY_PAGEDOWN:
+				_aircrafts_move_selection(5)
+			elif key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_SPACE:
+				_aircrafts_open_selected_config()
+			get_viewport().set_input_as_handled()
+			return
+		if _page == Page.CONFIG:
+			if _config_editing_index >= 0:
+				# The inline LineEdit owns typing and Enter; Escape is handled in _input.
+				return
+			if key == KEY_ESCAPE or key == KEY_BACKSPACE:
+				_config_exit_discard()
+			elif key == KEY_UP or key == KEY_W:
+				_config_move_selection(-1)
+			elif key == KEY_DOWN or key == KEY_S:
+				_config_move_selection(1)
+			elif key == KEY_PAGEUP:
+				_config_move_selection(-11)
+			elif key == KEY_PAGEDOWN:
+				_config_move_selection(11)
+			elif key == KEY_HOME:
+				_config_select_index(0)
+			elif key == KEY_END:
+				_config_select_index(_config_entries.size() - 1)
+			elif key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_SPACE:
+				_config_activate_selected()
+			get_viewport().set_input_as_handled()
+			return
 		if _page == Page.SOLO:
 			if key == KEY_ESCAPE or key == KEY_BACKSPACE:
 				_return_to_main()
@@ -293,6 +426,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if _page == Page.CONFIG:
+		_gui_input_config(event)
+		return
+	if _page == Page.AIRCRAFTS:
+		_gui_input_aircrafts(event)
+		return
+	if _page == Page.DEBUG:
+		_gui_input_debug(event)
+		return
 	if _page == Page.SETTINGS:
 		_gui_input_settings(event)
 		return
@@ -368,6 +510,10 @@ func _activate(index: int) -> void:
 			_enter_solo()
 		"settings":
 			_enter_settings()
+		"debug":
+			_enter_debug_page()
+		"aircrafts":
+			_enter_aircrafts_page()
 		"exit":
 			_exit_pending = true
 			_quit_after_click()
@@ -396,6 +542,10 @@ func _return_to_main() -> void:
 	_solo_hover = ""
 	_settings_dragging_volume = false
 	_waiting_binding = -1
+	_debug_focus = 0
+	_aircrafts_dragging_list = -1
+	_aircrafts_back_hover = false
+	_hide_config_editor()
 	queue_redraw()
 
 
@@ -404,6 +554,632 @@ func _enter_settings() -> void:
 	_settings_focus = 0
 	_settings_dragging_volume = false
 	queue_redraw()
+
+
+func _enter_debug_page() -> void:
+	if not GameSettings.debug_mode:
+		return
+	_page = Page.DEBUG
+	_debug_focus = 0
+	var ids := _debug_aircraft_ids()
+	_debug_left_aircraft_index = clampi(_debug_left_aircraft_index, 0, ids.size() - 1)
+	_debug_right_aircraft_index = clampi(_debug_right_aircraft_index, 0, ids.size() - 1)
+	_debug_left_difficulty_index = clampi(_debug_left_difficulty_index, 0, DIFFICULTIES.size() - 1)
+	_debug_right_difficulty_index = clampi(_debug_right_difficulty_index, 0, DIFFICULTIES.size() - 1)
+	queue_redraw()
+
+
+func _enter_aircrafts_page() -> void:
+	_page = Page.AIRCRAFTS
+	_aircrafts_focus_list = 0
+	_aircrafts_dragging_list = -1
+	_aircrafts_back_hover = false
+	_aircrafts_press_list = -1
+	_aircrafts_press_index = -1
+	_aircrafts_drag_moved = false
+	_hide_config_editor()
+	for list in range(2):
+		var count := _aircrafts_item_count(list)
+		_aircrafts_selected[list] = clampi(_aircrafts_selected[list], 0, maxi(count - 1, 0))
+		_aircrafts_scrolls[list] = clampf(_aircrafts_scrolls[list], 0.0, _aircrafts_max_scroll(list))
+	queue_redraw()
+
+
+func _aircrafts_item_count(list: int) -> int:
+	if list == 0:
+		return GameConfig.get_aircraft_ids().size()
+	return GameConfig.get_missile_ids().size()
+
+
+func _aircrafts_display_name(list: int, index: int) -> String:
+	var ids: Array = GameConfig.get_aircraft_ids() if list == 0 else GameConfig.get_missile_ids()
+	if index < 0 or index >= ids.size():
+		return ""
+	var item_id := str(ids[index])
+	var entry: Dictionary = GameConfig.get_aircraft(item_id) if list == 0 else GameConfig.get_missile(item_id)
+	var display_name := str(entry.get("display_name", "")).strip_edges()
+	if display_name.is_empty():
+		return item_id
+	return display_name
+
+
+func _aircrafts_view_rect(list: int) -> Rect2:
+	return Rect2(AIRCRAFTS_LEFT_X if list == 0 else AIRCRAFTS_RIGHT_X, AIRCRAFTS_VIEW_TOP, AIRCRAFTS_COL_W, AIRCRAFTS_VIEW_H)
+
+
+func _aircrafts_max_scroll(list: int) -> float:
+	var count := _aircrafts_item_count(list)
+	if count <= 0:
+		return 0.0
+	var content_height := float(count) * AIRCRAFTS_ITEM_H + float(count - 1) * AIRCRAFTS_ITEM_GAP
+	return maxf(0.0, content_height - AIRCRAFTS_VIEW_H)
+
+
+func _aircrafts_item_rect(list: int, index: int) -> Rect2:
+	var view := _aircrafts_view_rect(list)
+	return Rect2(view.position.x, view.position.y + float(index) * AIRCRAFTS_ITEM_STRIDE - _aircrafts_scrolls[list], view.size.x, AIRCRAFTS_ITEM_H)
+
+
+func _aircrafts_list_at(position: Vector2) -> int:
+	for list in range(2):
+		if _aircrafts_view_rect(list).has_point(position):
+			return list
+	return -1
+
+
+func _aircrafts_item_at(list: int, position: Vector2) -> int:
+	var view := _aircrafts_view_rect(list)
+	if not view.has_point(position):
+		return -1
+	for index in range(_aircrafts_item_count(list)):
+		if _aircrafts_item_rect(list, index).has_point(position):
+			return index
+	return -1
+
+
+func _aircrafts_scroll_by(list: int, delta: float) -> void:
+	var old_scroll: float = _aircrafts_scrolls[list]
+	var new_scroll := clampf(old_scroll + delta, 0.0, _aircrafts_max_scroll(list))
+	if absf(new_scroll - old_scroll) > 0.001:
+		_aircrafts_scrolls[list] = new_scroll
+		queue_redraw()
+
+
+func _aircrafts_ensure_visible(list: int, index: int) -> void:
+	var top := float(index) * AIRCRAFTS_ITEM_STRIDE
+	var bottom := top + AIRCRAFTS_ITEM_H
+	var scroll: float = _aircrafts_scrolls[list]
+	if top < scroll:
+		scroll = top
+	elif bottom > scroll + AIRCRAFTS_VIEW_H:
+		scroll = bottom - AIRCRAFTS_VIEW_H
+	_aircrafts_scrolls[list] = clampf(scroll, 0.0, _aircrafts_max_scroll(list))
+
+
+func _aircrafts_move_selection(direction: int) -> void:
+	var list := _aircrafts_focus_list
+	var count := _aircrafts_item_count(list)
+	if count <= 0:
+		return
+	var old_index: int = _aircrafts_selected[list]
+	var new_index := clampi(old_index + direction, 0, count - 1)
+	if new_index == old_index:
+		return
+	_aircrafts_selected[list] = new_index
+	_aircrafts_ensure_visible(list, new_index)
+	_play_menu_click()
+	queue_redraw()
+
+
+func _aircrafts_switch_list(direction: int) -> void:
+	var new_list := clampi(_aircrafts_focus_list + direction, 0, 1)
+	if new_list == _aircrafts_focus_list:
+		return
+	_aircrafts_focus_list = new_list
+	_play_menu_click()
+	queue_redraw()
+
+
+func _aircrafts_open_selected_config() -> void:
+	var list := _aircrafts_focus_list
+	_aircrafts_open_config(list, _aircrafts_selected[list])
+
+
+func _aircrafts_open_config(list: int, index: int) -> void:
+	var ids: Array = GameConfig.get_aircraft_ids() if list == 0 else GameConfig.get_missile_ids()
+	if index < 0 or index >= ids.size():
+		return
+	_play_menu_click()
+	_enter_config_page(list, str(ids[index]))
+
+
+func _gui_input_aircrafts(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		if _aircrafts_dragging_list >= 0:
+			var list := _aircrafts_dragging_list
+			var dy: float = float(event.position.y) - _aircrafts_drag_start_y
+			if not _aircrafts_drag_moved and absf(dy) >= 8.0:
+				_aircrafts_drag_moved = true
+			if _aircrafts_drag_moved:
+				var next_scroll := clampf(_aircrafts_drag_start_scroll - dy, 0.0, _aircrafts_max_scroll(list))
+				if absf(next_scroll - _aircrafts_scrolls[list]) > 0.001:
+					_aircrafts_scrolls[list] = next_scroll
+					queue_redraw()
+			return
+		var back_hover := AIRCRAFTS_BACK_RECT.has_point(event.position)
+		if back_hover != _aircrafts_back_hover:
+			_aircrafts_back_hover = back_hover
+			queue_redraw()
+		return
+	if not (event is InputEventMouseButton):
+		return
+	if event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			if AIRCRAFTS_BACK_RECT.has_point(event.position):
+				_play_menu_click()
+				_return_to_main()
+				get_viewport().set_input_as_handled()
+				return
+			var list := _aircrafts_list_at(event.position)
+			if list < 0:
+				return
+			_aircrafts_focus_list = list
+			var clicked := _aircrafts_item_at(list, event.position)
+			if clicked >= 0 and clicked != _aircrafts_selected[list]:
+				_aircrafts_selected[list] = clicked
+			_aircrafts_dragging_list = list
+			_aircrafts_press_list = list
+			_aircrafts_press_index = clicked
+			_aircrafts_drag_moved = false
+			_aircrafts_drag_start_y = float(event.position.y)
+			_aircrafts_drag_start_scroll = _aircrafts_scrolls[list]
+			_aircrafts_back_hover = false
+			queue_redraw()
+			get_viewport().set_input_as_handled()
+		elif _aircrafts_dragging_list >= 0:
+			var was_moved := _aircrafts_drag_moved
+			var press_list := _aircrafts_press_list
+			var press_index := _aircrafts_press_index
+			_aircrafts_dragging_list = -1
+			_aircrafts_drag_moved = false
+			_aircrafts_press_list = -1
+			_aircrafts_press_index = -1
+			if not was_moved and press_list >= 0 and press_index >= 0:
+				_aircrafts_open_config(press_list, press_index)
+			else:
+				queue_redraw()
+			get_viewport().set_input_as_handled()
+	elif event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+		var list := _aircrafts_list_at(event.position)
+		if list < 0:
+			return
+		_aircrafts_focus_list = list
+		var direction := -1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0
+		_aircrafts_scroll_by(list, direction * AIRCRAFTS_WHEEL_STEP * maxf(float(event.factor), 1.0))
+		queue_redraw()
+		get_viewport().set_input_as_handled()
+
+
+func _create_config_line_edit() -> void:
+	_config_line_edit = LineEdit.new()
+	_config_line_edit.name = "ConfigValueEdit"
+	_config_line_edit.visible = false
+	_config_line_edit.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_config_line_edit.select_all_on_focus = true
+	_config_line_edit.max_length = 512
+	_config_line_edit.mouse_filter = Control.MOUSE_FILTER_STOP
+	_config_line_edit.add_theme_font_override("font", UiFont.font())
+	_config_line_edit.add_theme_font_size_override("font_size", UiFont.pixel_size(3.5))
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.035, 0.045, 0.06, 1.0)
+	style.border_color = white
+	style.set_border_width_all(3)
+	style.set_content_margin(SIDE_LEFT, 18.0)
+	style.set_content_margin(SIDE_RIGHT, 18.0)
+	style.set_content_margin(SIDE_TOP, 0.0)
+	style.set_content_margin(SIDE_BOTTOM, 0.0)
+	_config_line_edit.add_theme_stylebox_override("normal", style)
+	_config_line_edit.add_theme_stylebox_override("focus", style)
+	_config_line_edit.add_theme_color_override("font_color", white)
+	_config_line_edit.add_theme_color_override("font_selected_color", white)
+	_config_line_edit.add_theme_color_override("caret_color", white)
+	_config_line_edit.add_theme_color_override("selection_color", Color(0.25, 0.30, 0.38, 1.0))
+	_config_line_edit.text_submitted.connect(_on_config_text_submitted)
+	add_child(_config_line_edit)
+
+
+func _hide_config_editor() -> void:
+	if _config_line_edit != null:
+		_config_line_edit.visible = false
+		_config_line_edit.release_focus()
+	_config_editing_index = -1
+	_config_dragging = false
+
+
+func _enter_config_page(list: int, item_id: String) -> void:
+	_hide_config_editor()
+	var item: Dictionary = GameConfig.get_aircraft(item_id) if list == 0 else GameConfig.get_missile(item_id)
+	_config_list = list
+	_config_item_id = item_id
+	_config_entries = ConfigEditor.build_entries(list, item)
+	_config_selected_index = 0
+	_config_scroll = 0.0
+	_config_status_text = ""
+	_config_status_error = false
+	_config_back_hover = false
+	_config_apply_hover = false
+	_config_revalidate()
+	_page = Page.CONFIG
+	queue_redraw()
+
+
+func _config_view_rect() -> Rect2:
+	return Rect2(CONFIG_VIEW_X, CONFIG_VIEW_TOP, CONFIG_VIEW_W, CONFIG_VIEW_H)
+
+
+func _config_max_scroll() -> float:
+	return maxf(0.0, float(_config_entries.size()) * CONFIG_ROW_H - CONFIG_VIEW_H)
+
+
+func _config_row_rect(index: int) -> Rect2:
+	return Rect2(CONFIG_VIEW_X, CONFIG_VIEW_TOP + float(index) * CONFIG_ROW_H - _config_scroll, CONFIG_VIEW_W, CONFIG_ROW_H)
+
+
+func _config_value_box_rect(index: int) -> Rect2:
+	var row := _config_row_rect(index)
+	return Rect2(CONFIG_VALUE_X, row.position.y + (CONFIG_ROW_H - CONFIG_VALUE_H) * 0.5, CONFIG_VALUE_W, CONFIG_VALUE_H)
+
+
+func _config_visible_row_at(position: Vector2) -> int:
+	if not _config_view_rect().has_point(position):
+		return -1
+	var content_y := position.y - CONFIG_VIEW_TOP + _config_scroll
+	if content_y < 0.0:
+		return -1
+	var index := int(floor(content_y / CONFIG_ROW_H))
+	if index < 0 or index >= _config_entries.size():
+		return -1
+	var row := _config_row_rect(index)
+	if row.position.y < CONFIG_VIEW_TOP - 0.01 or row.end.y > CONFIG_VIEW_TOP + CONFIG_VIEW_H + 0.01:
+		return -1
+	return index
+
+
+func _config_ensure_visible(index: int) -> void:
+	if index < 0 or index >= _config_entries.size():
+		return
+	var top := float(index) * CONFIG_ROW_H
+	var bottom := top + CONFIG_ROW_H
+	var scroll := _config_scroll
+	if top < scroll:
+		scroll = top
+	elif bottom > scroll + CONFIG_VIEW_H:
+		scroll = bottom - CONFIG_VIEW_H
+	_config_scroll = clampf(scroll, 0.0, _config_max_scroll())
+
+
+func _config_select_index(index: int) -> void:
+	if _config_entries.is_empty():
+		return
+	var new_index := clampi(index, 0, _config_entries.size() - 1)
+	if new_index == _config_selected_index:
+		return
+	_config_selected_index = new_index
+	_config_ensure_visible(new_index)
+	_play_menu_click()
+	queue_redraw()
+
+
+func _config_move_selection(direction: int) -> void:
+	_config_select_index(_config_selected_index + direction)
+
+
+func _config_snap_scroll() -> void:
+	_config_scroll = clampf(round(_config_scroll / CONFIG_ROW_H) * CONFIG_ROW_H, 0.0, _config_max_scroll())
+
+
+func _config_display_name() -> String:
+	for entry in _config_entries:
+		if str(entry.get("path", "")) == "display_name":
+			var text := str(entry.get("text", "")).strip_edges()
+			if not text.is_empty():
+				return text
+	return _config_item_id
+
+
+func _config_subtitle() -> String:
+	var type_name := "AIRCRAFT" if _config_list == 0 else "MISSILE"
+	return "%s   /   %s   /   %d PARAMETERS" % [type_name, _config_item_id, _config_entries.size()]
+
+
+func _config_revalidate() -> Dictionary:
+	var result := ConfigEditor.validate_all(_config_list, _config_entries)
+	if not bool(result.get("ok", false)):
+		_config_status_text = str(result.get("message", "INVALID INPUT"))
+		_config_status_error = true
+	elif _config_status_error:
+		_config_status_text = ""
+		_config_status_error = false
+	return result
+
+
+func _on_config_text_submitted(_text: String) -> void:
+	_config_commit_edit()
+	get_viewport().set_input_as_handled()
+
+
+func _config_commit_edit() -> void:
+	if _config_editing_index < 0:
+		return
+	var index := _config_editing_index
+	_config_editing_index = -1
+	if _config_line_edit != null and index >= 0 and index < _config_entries.size():
+		_config_entries[index]["text"] = _config_line_edit.text.strip_edges()
+		_config_line_edit.visible = false
+		_config_line_edit.release_focus()
+	_config_revalidate()
+	queue_redraw()
+
+
+func _config_begin_edit(index: int) -> void:
+	if index < 0 or index >= _config_entries.size():
+		return
+	var entry: Dictionary = _config_entries[index]
+	var kind := str(entry.get("kind", "float"))
+	_play_menu_click()
+	_config_selected_index = index
+	_config_status_text = ""
+	_config_status_error = false
+	if kind == "readonly":
+		_config_status_text = "ID IS READ ONLY"
+		queue_redraw()
+		return
+	if _config_editing_index >= 0:
+		_config_commit_edit()
+	_config_ensure_visible(index)
+	if kind == "bool":
+		entry["text"] = "false" if str(entry.get("text", "true")).to_lower() == "true" else "true"
+		_config_revalidate()
+		queue_redraw()
+		return
+	var rect := _config_value_box_rect(index)
+	_config_line_edit.position = rect.position
+	_config_line_edit.size = rect.size
+	_config_line_edit.text = str(entry.get("text", ""))
+	_config_line_edit.visible = true
+	_config_editing_index = index
+	_config_line_edit.grab_focus()
+	_config_line_edit.select_all()
+	queue_redraw()
+
+
+func _config_activate_selected() -> void:
+	_config_begin_edit(_config_selected_index)
+
+
+func _config_exit_discard() -> void:
+	_hide_config_editor()
+	_config_entries.clear()
+	_config_status_text = ""
+	_config_status_error = false
+	_config_back_hover = false
+	_config_apply_hover = false
+	_page = Page.AIRCRAFTS
+	queue_redraw()
+
+
+func _config_apply() -> void:
+	if _config_editing_index >= 0:
+		_config_commit_edit()
+	var result := ConfigEditor.apply(_config_list, _config_item_id, _config_entries)
+	if not bool(result.get("ok", false)):
+		_config_status_text = str(result.get("message", "APPLY FAILED"))
+		_config_status_error = true
+		var invalid_index := int(result.get("index", -1))
+		if invalid_index >= 0 and invalid_index < _config_entries.size():
+			_config_selected_index = invalid_index
+			_config_ensure_visible(invalid_index)
+		queue_redraw()
+		return
+	if bool(result.get("changed", false)):
+		var item: Dictionary = GameConfig.get_aircraft(_config_item_id) if _config_list == 0 else GameConfig.get_missile(_config_item_id)
+		_config_entries = ConfigEditor.build_entries(_config_list, item)
+		_config_selected_index = clampi(_config_selected_index, 0, maxi(_config_entries.size() - 1, 0))
+		_config_snap_scroll()
+		_config_status_text = "APPLIED"
+		_config_status_error = false
+	else:
+		_config_status_text = str(result.get("message", "NO CHANGES"))
+		_config_status_error = false
+	queue_redraw()
+
+
+func _gui_input_config(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		if _config_dragging:
+			var dy: float = float(event.position.y) - _config_drag_start_y
+			if not _config_drag_moved and absf(dy) >= 8.0:
+				_config_drag_moved = true
+			if _config_drag_moved:
+				_config_scroll = clampf(_config_drag_start_scroll - dy, 0.0, _config_max_scroll())
+				queue_redraw()
+			return
+		var back_hover := CONFIG_BACK_RECT.has_point(event.position)
+		var apply_hover := CONFIG_APPLY_RECT.has_point(event.position)
+		if back_hover != _config_back_hover or apply_hover != _config_apply_hover:
+			_config_back_hover = back_hover
+			_config_apply_hover = apply_hover
+			queue_redraw()
+		return
+	if not (event is InputEventMouseButton):
+		return
+	if event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			if CONFIG_BACK_RECT.has_point(event.position):
+				_play_menu_click()
+				_config_exit_discard()
+				get_viewport().set_input_as_handled()
+				return
+			if CONFIG_APPLY_RECT.has_point(event.position):
+				_play_menu_click()
+				_config_apply()
+				get_viewport().set_input_as_handled()
+				return
+			var index := _config_visible_row_at(event.position)
+			if index < 0:
+				if _config_editing_index >= 0:
+					_config_commit_edit()
+				return
+			if _config_value_box_rect(index).has_point(event.position):
+				_config_begin_edit(index)
+				get_viewport().set_input_as_handled()
+				return
+			if _config_editing_index >= 0:
+				_config_commit_edit()
+			_config_selected_index = index
+			_config_dragging = true
+			_config_drag_start_y = float(event.position.y)
+			_config_drag_start_scroll = _config_scroll
+			_config_drag_moved = false
+			queue_redraw()
+			get_viewport().set_input_as_handled()
+		elif _config_dragging:
+			_config_dragging = false
+			if _config_drag_moved:
+				_config_snap_scroll()
+			_config_drag_moved = false
+			queue_redraw()
+			get_viewport().set_input_as_handled()
+	elif event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+		if not _config_view_rect().has_point(event.position):
+			return
+		if _config_editing_index >= 0:
+			_config_commit_edit()
+		var direction := -1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0
+		var rows := direction * 3.0 * maxf(float(event.factor), 1.0)
+		_config_scroll = clampf(round(_config_scroll / CONFIG_ROW_H) * CONFIG_ROW_H + rows * CONFIG_ROW_H, 0.0, _config_max_scroll())
+		queue_redraw()
+		get_viewport().set_input_as_handled()
+
+
+func _debug_ai_rect() -> Rect2:
+	return Rect2(440.0, 520.0, 760.0, 90.0)
+
+
+func _debug_back_rect() -> Rect2:
+	return Rect2(440.0, 712.0, 500.0, 76.0)
+
+
+func _debug_aircraft_ids() -> Array:
+	var ids := GameConfig.get_aircraft_ids()
+	if ids.is_empty():
+		return [GameConfig.DEFAULT_AIRCRAFT_ID]
+	return ids
+
+
+func _debug_aircraft_name(side: int) -> String:
+	var ids := _debug_aircraft_ids()
+	var idx := _debug_left_aircraft_index if side == 0 else _debug_right_aircraft_index
+	idx = clampi(idx, 0, ids.size() - 1)
+	var aircraft := GameConfig.get_aircraft(str(ids[idx]))
+	return str(aircraft.get("display_name", ids[idx])).to_upper()
+
+
+func _debug_col_x(side: int) -> float:
+	return 1280.0 if side == 0 else 1870.0
+
+
+func _debug_aircraft_rect(side: int) -> Rect2:
+	return Rect2(_debug_col_x(side), 590.0, 520.0, 70.0)
+
+
+func _debug_difficulty_rect(side: int) -> Rect2:
+	return Rect2(_debug_col_x(side), 720.0, 520.0, 70.0)
+
+
+func _debug_slot_at(position: Vector2) -> int:
+	if _debug_ai_rect().has_point(position):
+		return 0
+	if _debug_aircraft_rect(0).has_point(position):
+		return 1
+	if _debug_difficulty_rect(0).has_point(position):
+		return 2
+	if _debug_aircraft_rect(1).has_point(position):
+		return 3
+	if _debug_difficulty_rect(1).has_point(position):
+		return 4
+	if _solo_start_rect().has_point(position):
+		return 5
+	if _debug_back_rect().has_point(position):
+		return 6
+	return -1
+
+
+func _debug_adjust(focus: int, direction: int) -> void:
+	if focus == 2 or focus == 4:
+		if focus == 2:
+			_debug_left_difficulty_index = posmod(_debug_left_difficulty_index + direction, DIFFICULTIES.size())
+		else:
+			_debug_right_difficulty_index = posmod(_debug_right_difficulty_index + direction, DIFFICULTIES.size())
+		_play_menu_click()
+		queue_redraw()
+	elif focus == 1 or focus == 3:
+		var ids := _debug_aircraft_ids()
+		if ids.size() <= 1:
+			return
+		if focus == 1:
+			_debug_left_aircraft_index = posmod(_debug_left_aircraft_index + direction, ids.size())
+		else:
+			_debug_right_aircraft_index = posmod(_debug_right_aircraft_index + direction, ids.size())
+		_play_menu_click()
+		queue_redraw()
+
+
+func _gui_input_debug(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var hovered := _debug_slot_at(event.position)
+		if hovered >= 0 and _debug_focus != hovered:
+			_debug_focus = hovered
+			queue_redraw()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var hit := _debug_slot_at(event.position)
+		if hit < 0:
+			return
+		_debug_focus = hit
+		if hit == 1 or hit == 2 or hit == 3 or hit == 4:
+			var rect := _debug_aircraft_rect(0 if hit <= 2 else 1) if hit == 1 or hit == 3 else _debug_difficulty_rect(0 if hit == 2 else 1)
+			var rel_x: float = float(event.position.x) - rect.position.x
+			if rel_x < 70.0:
+				_debug_adjust(hit, -1)
+			elif rel_x > rect.size.x - 70.0:
+				_debug_adjust(hit, 1)
+			else:
+				_play_menu_click()
+		elif hit == 5 or hit == 6:
+			_debug_activate()
+		else:
+			_play_menu_click()
+		get_viewport().set_input_as_handled()
+
+
+func _debug_activate() -> void:
+	match _debug_focus:
+		0:
+			_play_menu_click()
+			_debug_focus = 1
+			queue_redraw()
+		1, 2, 3, 4, 5, 6:
+			if _debug_focus == 5:
+				_play_menu_click()
+				_start_ai_vs_ai()
+			elif _debug_focus == 6:
+				_play_menu_click()
+				_return_to_main()
+			else:
+				_debug_adjust(_debug_focus, 1)
+		_:
+			_start_ai_vs_ai()
 
 
 func _settings_track_rect() -> Rect2:
@@ -564,18 +1340,16 @@ func _start_battle() -> void:
 	if _battle_start_pending:
 		return
 	_play_menu_click()
+	GameConfig.ai_vs_ai_mode = false
 	# Solo page currently uses the default F-35A for both sides.
 	GameConfig.selected_player_aircraft_id = GameConfig.DEFAULT_AIRCRAFT_ID
 	GameConfig.selected_ai_aircraft_id = GameConfig.DEFAULT_AIRCRAFT_ID
 	_begin_battle(_difficulty_index)
 
 
-func _start_quickstart() -> void:
-	## Main menu Quickstart: straight into Classic 1v1. Each side independently
-	## picks a random available aircraft (currently only f35a_current); AI
-	## difficulty follows the last saved Classic 1v1 choice.
-	if _battle_start_pending:
-		return
+func _pick_random_aircraft_ids() -> void:
+	## Each side independently picks an available aircraft id (currently only
+	## f35a_current in the default JSON, so both sides are F-35A for now).
 	var ids := GameConfig.get_aircraft_ids()
 	var player_id := GameConfig.DEFAULT_AIRCRAFT_ID
 	var ai_id := GameConfig.DEFAULT_AIRCRAFT_ID
@@ -586,18 +1360,44 @@ func _start_quickstart() -> void:
 		ai_id = str(ids[rng.randi_range(0, ids.size() - 1)])
 	GameConfig.selected_player_aircraft_id = player_id
 	GameConfig.selected_ai_aircraft_id = ai_id
+
+
+func _start_quickstart() -> void:
+	## Main menu Quickstart: straight into Classic 1v1. Each side independently
+	## picks a random available aircraft (currently only f35a_current); AI
+	## difficulty follows the last saved Classic 1v1 choice.
+	if _battle_start_pending:
+		return
+	GameConfig.ai_vs_ai_mode = false
+	_pick_random_aircraft_ids()
 	_difficulty_index = clampi(GameSettings.last_classic_1v1_difficulty_index, 0, DIFFICULTIES.size() - 1)
 	_begin_battle(_difficulty_index)
 
 
-func _begin_battle(difficulty_index: int) -> void:
+func _start_ai_vs_ai() -> void:
+	## Debug → AI VS AI: both sides are controlled by the same AI controller.
+	## Aircraft and difficulty are chosen independently for each side on the
+	## Debug page right panel. This does not overwrite the last Classic 1v1
+	## difficulty remembered for Quickstart.
+	if _battle_start_pending:
+		return
+	GameConfig.ai_vs_ai_mode = true
+	var ids := _debug_aircraft_ids()
+	GameConfig.selected_player_aircraft_id = str(ids[clampi(_debug_left_aircraft_index, 0, ids.size() - 1)])
+	GameConfig.selected_ai_aircraft_id = str(ids[clampi(_debug_right_aircraft_index, 0, ids.size() - 1)])
+	GameConfig.selected_player_ai_difficulty_index = clampi(_debug_left_difficulty_index, 0, 3)
+	_begin_battle(clampi(_debug_right_difficulty_index, 0, 3), false)
+
+
+func _begin_battle(difficulty_index: int, record_classic_difficulty: bool = true) -> void:
 	if _battle_start_pending:
 		return
 	_battle_start_pending = true
-	_difficulty_index = clampi(difficulty_index, 0, DIFFICULTIES.size() - 1)
-	GameConfig.selected_ai_difficulty_index = _difficulty_index
-	GameSettings.set_last_classic_1v1_difficulty(_difficulty_index)
-	GameSettings.save_settings()
+	GameConfig.selected_ai_difficulty_index = clampi(difficulty_index, 0, DIFFICULTIES.size() - 1)
+	if record_classic_difficulty:
+		_difficulty_index = clampi(difficulty_index, 0, DIFFICULTIES.size() - 1)
+		GameSettings.set_last_classic_1v1_difficulty(_difficulty_index)
+		GameSettings.save_settings()
 	# Defer the scene change until after the current input event has finished:
 	# change_scene_to_file() frees this menu, so input handlers must not access
 	# the menu/viewport again after changing scenes (exported builds crashed
@@ -627,6 +1427,9 @@ func _draw() -> void:
 	# Clean black canvas; final art/background is intentionally not defined yet.
 	draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK, true)
 	_draw_dust_field()
+	if _page == Page.CONFIG:
+		_draw_config_page()
+		return
 	_draw_text(TITLE, TITLE_ORIGIN, TITLE_SCALE, Color(0.96, 0.96, 0.96, 1.0))
 	var version_text := str(ProjectSettings.get_setting("application/config/version", "v0.1"))
 	_draw_text(version_text, VERSION_ORIGIN, VERSION_SCALE, Color(0.62, 0.66, 0.72, 1.0))
@@ -638,6 +1441,10 @@ func _draw() -> void:
 		_draw_settings_page()
 	elif _page == Page.KEYS:
 		_draw_keybindings_page()
+	elif _page == Page.DEBUG:
+		_draw_debug_page()
+	elif _page == Page.AIRCRAFTS:
+		_draw_aircrafts_page()
 	else:
 		_draw_main_menu()
 	if not GameConfig.get_errors().is_empty():
@@ -660,6 +1467,56 @@ func _draw_main_menu() -> void:
 		_draw_text(str(item["label"]), Vector2(BUTTON_LABEL_X, y), BUTTON_SCALE, color)
 
 
+func _draw_debug_page() -> void:
+	if not GameSettings.debug_mode:
+		return
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var light := Color(0.72, 0.75, 0.80, 1.0)
+	var dim := Color(0.60, 0.64, 0.70, 1.0)
+	var heading_color := Color(0.64, 0.70, 0.78, 1.0)
+	var disabled_arrow := Color(0.36, 0.38, 0.42, 1.0)
+	# Left list positions have extra vertical room for the calibrated Fusion
+	# sizes (pixel_scale 8 -> 64px font, cap height 48px; scale 4 -> 24px cap).
+	_draw_text("DEBUG", Vector2(485.0, 410.0), 8.0, white)
+	if _debug_focus == 0:
+		_draw_text(">", Vector2(465.0, 520.0), 8.0, white)
+	_draw_text("AI VS AI", Vector2(535.0, 520.0), 8.0, white if _debug_focus == 0 else light)
+	_draw_text("AI CONTROLS BOTH SIDES", Vector2(535.0, 584.0), 4.0, dim)
+	_draw_text("CLASSIC 1V1 SPECTATE", Vector2(535.0, 616.0), 4.0, dim)
+	if _debug_focus == 6:
+		_draw_text(">", Vector2(465.0, 712.0), 8.0, white)
+	_draw_text("BACK", Vector2(535.0, 712.0), 8.0, white if _debug_focus == 6 else light)
+	# Divider between the debug-mode list and the two-side options panel.
+	draw_line(Vector2(1190.0, 430.0), Vector2(1190.0, 820.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
+	for side in range(2):
+		var col_x := _debug_col_x(side)
+		var aircraft_focus := 1 if side == 0 else 3
+		var difficulty_focus := 2 if side == 0 else 4
+		_draw_text("LEFT AI" if side == 0 else "RIGHT AI", Vector2(col_x, 470.0), 7.0, white)
+		_draw_text("AIRCRAFT", Vector2(col_x, 545.0), 4.0, heading_color)
+		var aircraft_rect := _debug_aircraft_rect(side)
+		var aircraft_arrow_color := dim
+		if _debug_aircraft_ids().size() > 1:
+			aircraft_arrow_color = white if _debug_focus == aircraft_focus else light
+		_draw_text("<", Vector2(col_x + 4.0, aircraft_rect.position.y + 20.0), 6.0, aircraft_arrow_color)
+		_draw_text(">", Vector2(col_x + 486.0, aircraft_rect.position.y + 20.0), 6.0, aircraft_arrow_color)
+		_draw_text(_debug_aircraft_name(side), Vector2(col_x + 68.0, aircraft_rect.position.y + 20.0), 6.0, white)
+		_draw_text("DIFFICULTY", Vector2(col_x, 675.0), 4.0, heading_color)
+		var difficulty_rect := _debug_difficulty_rect(side)
+		var difficulty_focus_color := white if _debug_focus == difficulty_focus else light
+		_draw_text("<", Vector2(col_x + 4.0, difficulty_rect.position.y + 20.0), 6.0, difficulty_focus_color)
+		_draw_text(">", Vector2(col_x + 486.0, difficulty_rect.position.y + 20.0), 6.0, difficulty_focus_color)
+		var difficulty_text := str(DIFFICULTIES[_debug_left_difficulty_index if side == 0 else _debug_right_difficulty_index])
+		_draw_text(difficulty_text, Vector2(col_x + 68.0, difficulty_rect.position.y + 20.0), 6.0, white)
+	# START button at the lower-right, same visual language as Solo's START.
+	var start_rect := _solo_start_rect()
+	if _debug_focus == 5:
+		draw_rect(start_rect, Color(0.10, 0.12, 0.15, 1.0), true)
+	draw_rect(start_rect, white if _debug_focus == 5 else Color(0.45, 0.48, 0.54, 1.0), false, 3.0)
+	var start_width := UiFont.text_width("START", 8.0)
+	_draw_text("START", start_rect.position + Vector2((start_rect.size.x - start_width) * 0.5, (start_rect.size.y - UiFont.pixel_height(8.0)) * 0.5), 8.0, white if _debug_focus == 5 else light)
+
+
 func _draw_solo_page() -> void:
 	var white := Color(0.94, 0.94, 0.94, 1.0)
 	var light := Color(0.72, 0.75, 0.80, 1.0)
@@ -678,11 +1535,11 @@ func _draw_solo_page() -> void:
 	_draw_text("PLAYER AIRCRAFT", Vector2(SOLO_RIGHT_X, 462.0), 5.0, heading_color)
 	_draw_text("<", Vector2(SOLO_SELECTOR_X, 535.0), 7.0, dim)
 	_draw_text("F-35A", Vector2(SOLO_SELECTOR_LABEL_X, 535.0), 7.0, white)
-	_draw_text(">", Vector2(SOLO_SELECTOR_LABEL_X + 30.0 * 7.0 + 42.0, 535.0), 7.0, dim)
+	_draw_text(">", Vector2(SOLO_SELECTOR_LABEL_X + UiFont.text_width("F-35A", 7.0) + 42.0, 535.0), 7.0, dim)
 	_draw_text("AI AIRCRAFT", Vector2(SOLO_RIGHT_X, 635.0), 5.0, heading_color)
 	_draw_text("<", Vector2(SOLO_SELECTOR_X, 705.0), 7.0, dim)
 	_draw_text("F-35A", Vector2(SOLO_SELECTOR_LABEL_X, 705.0), 7.0, white)
-	_draw_text(">", Vector2(SOLO_SELECTOR_LABEL_X + 30.0 * 7.0 + 42.0, 705.0), 7.0, dim)
+	_draw_text(">", Vector2(SOLO_SELECTOR_LABEL_X + UiFont.text_width("F-35A", 7.0) + 42.0, 705.0), 7.0, dim)
 	_draw_text("AI DIFFICULTY", Vector2(SOLO_RIGHT_X, 812.0), 5.0, heading_color)
 	for i in range(DIFFICULTIES.size()):
 		var y := SOLO_DIFF_START_Y + i * SOLO_DIFF_ROW_HEIGHT
@@ -700,8 +1557,8 @@ func _draw_solo_page() -> void:
 	if start_hovered:
 		draw_rect(start_rect, Color(0.10, 0.12, 0.15, 1.0), true)
 	draw_rect(start_rect, white, false, 3.0)
-	var start_width := (("START".length() * 6.0 - 1.0) * 8.0)
-	_draw_text("START", start_rect.position + Vector2((start_rect.size.x - start_width) * 0.5, (start_rect.size.y - 40.0) * 0.5), 8.0, white)
+	var start_width := UiFont.text_width("START", 8.0)
+	_draw_text("START", start_rect.position + Vector2((start_rect.size.x - start_width) * 0.5, (start_rect.size.y - UiFont.pixel_height(8.0)) * 0.5), 8.0, white)
 
 
 func _draw_settings_page() -> void:
@@ -745,8 +1602,8 @@ func _draw_settings_page() -> void:
 	if not GameSettings.touch_mode:
 		draw_rect(knob_rect, Color(0.72, 0.75, 0.80, 1.0), false, 2.0)
 	var switch_text := "ON" if GameSettings.touch_mode else "OFF"
-	var switch_text_width := (switch_text.length() * 6.0 - 1.0) * 6.0
-	_draw_text(switch_text, knob_rect.position + Vector2((knob_rect.size.x - switch_text_width) * 0.5, (knob_rect.size.y - 30.0) * 0.5), 6.0, Color.BLACK if GameSettings.touch_mode else white)
+	var switch_text_width := UiFont.text_width(switch_text, 6.0)
+	_draw_text(switch_text, knob_rect.position + Vector2((knob_rect.size.x - switch_text_width) * 0.5, (knob_rect.size.y - UiFont.pixel_height(6.0)) * 0.5), 6.0, Color.BLACK if GameSettings.touch_mode else white)
 	# --- Key bindings entry ---
 	if _settings_focus == 3:
 		_draw_text(">", Vector2(SETTINGS_ARROW_X, 1045.0), 7.0, focus_color)
@@ -785,6 +1642,218 @@ func _draw_keybindings_page() -> void:
 	_draw_text("BACK", Vector2(485.0, 1190.0), 7.0, white if _keys_focus == GameSettings.ACTIONS.size() else light)
 
 
+func _draw_aircrafts_name(list: int, index: int, rect: Rect2, color: Color) -> void:
+	var text := _aircrafts_display_name(list, index)
+	if text.is_empty():
+		return
+	var x := rect.position.x + AIRCRAFTS_NAME_PAD_X
+	var available_width := rect.size.x - AIRCRAFTS_NAME_PAD_X * 2.0
+	# Fusion A+B: 8px Latin is primary, 10px Chinese switches in via fallback.
+	# Start at the approved menu/list size 40 (pixel_scale 8); shrink in small
+	# steps if a future configured name is too long for the box.
+	var pixel_scale := 8.0
+	while pixel_scale > 3.0 and UiFont.text_width(text, pixel_scale) > available_width:
+		pixel_scale -= 0.2
+	var glyph_height := UiFont.pixel_height(pixel_scale)
+	var y := rect.position.y + (rect.size.y - glyph_height) * 0.5
+	UiFont.draw_top_left(self, text, Vector2(x, y), pixel_scale, color)
+
+
+func _draw_aircrafts_item_border(rect: Rect2, view: Rect2, color: Color, width: float) -> void:
+	var x0 := rect.position.x
+	var x1 := rect.end.x
+	var y0 := rect.position.y
+	var y1 := rect.end.y
+	var visible_top := maxf(y0, view.position.y)
+	var visible_bottom := minf(y1, view.end.y)
+	if visible_bottom <= visible_top:
+		return
+	draw_line(Vector2(x0, visible_top), Vector2(x0, visible_bottom), color, width, false)
+	draw_line(Vector2(x1, visible_top), Vector2(x1, visible_bottom), color, width, false)
+	if y0 >= view.position.y - 0.01 and y0 <= view.end.y + 0.01:
+		draw_line(Vector2(x0, y0), Vector2(x1, y0), color, width, false)
+	if y1 >= view.position.y - 0.01 and y1 <= view.end.y + 0.01:
+		draw_line(Vector2(x0, y1), Vector2(x1, y1), color, width, false)
+
+
+func _draw_aircrafts_item(list: int, index: int, view: Rect2) -> void:
+	var rect := _aircrafts_item_rect(list, index)
+	var visible_rect := rect.intersection(view)
+	if visible_rect.size.x <= 0.1 or visible_rect.size.y <= 0.1:
+		return
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var light := Color(0.72, 0.75, 0.80, 1.0)
+	var focused := list == _aircrafts_focus_list
+	var selected := index == _aircrafts_selected[list]
+	var fill := Color(0.0, 0.0, 0.0, 1.0)
+	if selected:
+		fill = Color(0.10, 0.12, 0.15, 1.0) if focused else Color(0.06, 0.07, 0.09, 1.0)
+	draw_rect(visible_rect, fill, true)
+	var border := Color(0.38, 0.41, 0.46, 1.0)
+	if focused and selected:
+		border = white
+	elif selected:
+		border = Color(0.62, 0.66, 0.72, 1.0)
+	elif focused:
+		border = Color(0.56, 0.60, 0.67, 1.0)
+	var border_width := 3.0 if focused and selected else 2.0
+	_draw_aircrafts_item_border(rect, view, border, border_width)
+	# Text is drawn only once its row is fully inside the viewport; partially
+	# scrolled rows keep their clipped frame/fill without spilling glyphs out.
+	if rect.position.y >= view.position.y - 0.01 and rect.end.y <= view.end.y + 0.01:
+		_draw_aircrafts_name(list, index, rect, white if selected else light)
+
+
+func _draw_aircrafts_scrollbar(list: int, view: Rect2) -> void:
+	var max_scroll := _aircrafts_max_scroll(list)
+	if max_scroll <= 0.0:
+		return
+	var count := _aircrafts_item_count(list)
+	var content_height := float(count) * AIRCRAFTS_ITEM_H + float(count - 1) * AIRCRAFTS_ITEM_GAP
+	var track_x := view.end.x + 14.0
+	draw_rect(Rect2(track_x, view.position.y, 8.0, view.size.y), Color(0.20, 0.22, 0.26, 1.0), true)
+	var thumb_height := maxf(48.0, view.size.y * view.size.y / content_height)
+	var scroll_t := clampf(_aircrafts_scrolls[list] / max_scroll, 0.0, 1.0)
+	var thumb_y := view.position.y + scroll_t * (view.size.y - thumb_height)
+	var color := Color(0.94, 0.94, 0.94, 1.0) if list == _aircrafts_focus_list else Color(0.72, 0.75, 0.80, 1.0)
+	draw_rect(Rect2(track_x, thumb_y, 8.0, thumb_height), color, true)
+
+
+func _draw_aircrafts_page() -> void:
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var light := Color(0.72, 0.75, 0.80, 1.0)
+	var dim := Color(0.50, 0.53, 0.58, 1.0)
+	draw_line(Vector2(1280.0, 390.0), Vector2(1280.0, 1240.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
+	for list in range(2):
+		var view := _aircrafts_view_rect(list)
+		_draw_text("AIRCRAFTS" if list == 0 else "MISSILES", Vector2(view.position.x, AIRCRAFTS_HEADER_Y), 8.0, white if list == _aircrafts_focus_list else light)
+		var count := _aircrafts_item_count(list)
+		if count == 0:
+			_draw_text("NO ENTRIES", Vector2(view.position.x + AIRCRAFTS_NAME_PAD_X, view.position.y + 44.0), 4.0, dim)
+		for index in range(count):
+			var rect := _aircrafts_item_rect(list, index)
+			if rect.end.y <= view.position.y:
+				continue
+			if rect.position.y >= view.end.y:
+				break
+			_draw_aircrafts_item(list, index, view)
+		_draw_aircrafts_scrollbar(list, view)
+	if _aircrafts_back_hover:
+		_draw_text(">", Vector2(465.0, 1292.0), 7.0, white)
+	_draw_text("BACK", Vector2(535.0, 1292.0), 7.0, white if _aircrafts_back_hover else light)
+
+
+func _draw_config_text_right(text: String, right_x: float, y: float, pixel_scale: float, color: Color) -> void:
+	UiFont.draw_top_left(self, text, Vector2(right_x - UiFont.text_width(text, pixel_scale), y), pixel_scale, color)
+
+
+func _draw_config_button(rect: Rect2, label: String, hovered: bool, normal_color: Color) -> void:
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	if hovered:
+		draw_rect(rect, Color(0.10, 0.12, 0.15, 1.0), true)
+	draw_rect(rect, white if hovered else Color(0.45, 0.48, 0.54, 1.0), false, 3.0)
+	UiFont.draw_centered(self, label, rect.position + rect.size * 0.5, 4.0, white if hovered else normal_color)
+
+
+func _draw_config_row(index: int, view: Rect2) -> void:
+	var row := _config_row_rect(index)
+	if row.position.y < view.position.y - 0.01 or row.end.y > view.end.y + 0.01:
+		# During a drag rows can be partially visible; only paint the selected
+		# highlight until the row is fully in view (release snaps to row edges).
+		if index == _config_selected_index:
+			var clipped := row.intersection(view)
+			if clipped.size.y > 0.1:
+				draw_rect(clipped, Color(0.06, 0.07, 0.09, 1.0), true)
+		return
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var light := Color(0.72, 0.75, 0.80, 1.0)
+	var heading_color := Color(0.64, 0.70, 0.78, 1.0)
+	var entry: Dictionary = _config_entries[index]
+	var selected := index == _config_selected_index
+	if selected:
+		draw_rect(row, Color(0.06, 0.07, 0.09, 1.0), true)
+	draw_line(Vector2(CONFIG_VIEW_X, row.end.y - 1.0), Vector2(CONFIG_VIEW_X + CONFIG_VIEW_W, row.end.y - 1.0), Color(0.14, 0.16, 0.19, 1.0), 1.0, false)
+	UiFont.draw_top_left(self, str(entry.get("path", "")), Vector2(CONFIG_TEXT_X, row.position.y + 8.0), 3.5, white if selected else light)
+	UiFont.draw_top_left(self, str(entry.get("desc", "")), Vector2(CONFIG_TEXT_X, row.position.y + 43.0), 3.0, heading_color)
+	if index == _config_editing_index:
+		return
+	var box := _config_value_box_rect(index)
+	draw_rect(box, Color(0.02, 0.03, 0.04, 1.0), true)
+	var error_text := str(entry.get("error", ""))
+	var kind := str(entry.get("kind", "float"))
+	var border := Color(0.45, 0.48, 0.54, 1.0)
+	var border_width := 2.0
+	if not error_text.is_empty():
+		border = GamePalette.BRIGHT_RED
+		border_width = 3.0
+	elif selected:
+		border = white
+		border_width = 3.0
+	elif kind == "readonly":
+		border = Color(0.32, 0.35, 0.40, 1.0)
+	draw_rect(box, border, false, border_width)
+	if kind == "readonly":
+		# A tiny diagonal hatch marks the read-only id box.
+		draw_line(box.position + Vector2(8.0, box.size.y - 8.0), box.position + Vector2(24.0, 8.0), Color(0.32, 0.35, 0.40, 1.0), 2.0, false)
+	var value_text := str(entry.get("text", ""))
+	var value_scale := 3.5
+	var max_value_width := box.size.x - 40.0
+	while value_scale > 2.2 and UiFont.text_width(value_text, value_scale) > max_value_width:
+		value_scale -= 0.1
+	var value_color := white if selected and kind != "readonly" else light
+	if kind == "readonly":
+		value_color = Color(0.58, 0.62, 0.68, 1.0)
+	if not error_text.is_empty():
+		value_color = Color(1.0, 0.72, 0.72, 1.0)
+	var value_y := box.position.y + (box.size.y - UiFont.pixel_height(value_scale)) * 0.5
+	var value_x := box.end.x - 18.0 - UiFont.text_width(value_text, value_scale)
+	UiFont.draw_top_left(self, value_text, Vector2(value_x, value_y), value_scale, value_color)
+
+
+func _draw_config_page() -> void:
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var light := Color(0.72, 0.75, 0.80, 1.0)
+	var dim := Color(0.55, 0.60, 0.66, 1.0)
+	_draw_text("CONFIG-" + _config_display_name(), CONFIG_TITLE_ORIGIN, 6.0, white)
+	_draw_text(_config_subtitle(), CONFIG_SUBTITLE_ORIGIN, 3.0, Color(0.64, 0.70, 0.78, 1.0))
+	_draw_text("PARAMETER  /  DESCRIPTION", Vector2(CONFIG_TEXT_X, 188.0), 2.8, dim)
+	_draw_config_text_right("VALUE", CONFIG_VALUE_X + CONFIG_VALUE_W, 188.0, 2.8, dim)
+	var view := _config_view_rect()
+	for index in range(_config_entries.size()):
+		var row := _config_row_rect(index)
+		if row.end.y <= view.position.y + 0.01:
+			continue
+		if row.position.y >= view.end.y - 0.01:
+			break
+		_draw_config_row(index, view)
+	var max_scroll := _config_max_scroll()
+	if max_scroll > 0.0:
+		var count := _config_entries.size()
+		var content_height := float(count) * CONFIG_ROW_H
+		var track_x := CONFIG_VIEW_X + CONFIG_VIEW_W + 16.0
+		draw_rect(Rect2(track_x, CONFIG_VIEW_TOP, 8.0, CONFIG_VIEW_H), Color(0.20, 0.22, 0.26, 1.0), true)
+		var thumb_height := maxf(48.0, CONFIG_VIEW_H * CONFIG_VIEW_H / content_height)
+		var scroll_t := clampf(_config_scroll / max_scroll, 0.0, 1.0)
+		draw_rect(Rect2(track_x, CONFIG_VIEW_TOP + scroll_t * (CONFIG_VIEW_H - thumb_height), 8.0, thumb_height), light, true)
+	_draw_config_button(CONFIG_BACK_RECT, "BACK", _config_back_hover, light)
+	_draw_config_button(CONFIG_APPLY_RECT, "APPLY", _config_apply_hover, white if ConfigEditor.has_changes(_config_entries) else light)
+	var status := _config_status_text
+	var status_color := GamePalette.BRIGHT_RED if _config_status_error else Color(0.72, 0.90, 0.78, 1.0)
+	if status.is_empty() and _config_editing_index >= 0:
+		status = "EDITING - ENTER TO CONFIRM"
+		status_color = Color(1.0, 0.77, 0.42, 1.0)
+	elif status.is_empty() and ConfigEditor.has_changes(_config_entries):
+		status = "UNSAVED CHANGES - CLICK APPLY"
+		status_color = Color(1.0, 0.77, 0.42, 1.0)
+	if not status.is_empty():
+		var status_x := CONFIG_BACK_RECT.end.x + 40.0
+		var available_width := CONFIG_APPLY_RECT.position.x - 40.0 - status_x
+		var status_scale := 3.0
+		while status_scale > 2.0 and UiFont.text_width(status, status_scale) > available_width:
+			status_scale -= 0.1
+		UiFont.draw_top_left(self, status, Vector2(status_x, 1307.0), status_scale, status_color)
+
+
 func _draw_dust_field() -> void:
 	var half := DUST_DOT_SIZE_PX * 0.5
 	var start_x := fposmod(_dust_offset.x, DUST_SPACING_PX) - DUST_SPACING_PX
@@ -799,12 +1868,4 @@ func _draw_dust_field() -> void:
 
 
 func _draw_text(text: String, origin: Vector2, pixel_scale: float, color: Color) -> void:
-	var cursor_x := origin.x
-	for i in range(text.length()):
-		var glyph: Array = GLYPHS.get(text[i].to_upper(), [])
-		for row in range(glyph.size()):
-			var bits: String = glyph[row]
-			for col in range(bits.length()):
-				if bits[col] == "1":
-					draw_rect(Rect2(cursor_x + col * pixel_scale, origin.y + row * pixel_scale, pixel_scale, pixel_scale), color)
-		cursor_x += CELL_ADVANCE * pixel_scale
+	UiFont.draw_top_left(self, text, origin, pixel_scale, color)

@@ -25,7 +25,7 @@ var _weapon_state: Node
 var _chaff_field: Node
 var _missiles: Array[Node2D] = []
 var _cooldown: float = 0.0
-var _missile_id: String = "missile_c100"
+var _missile_id: String = "aim_120d"
 
 
 func _ready() -> void:
@@ -47,8 +47,23 @@ func _physics_process(delta: float) -> void:
 		_cooldown = maxf(0.0, _cooldown - delta)
 	if _player == null or _tracker == null or _enemy == null:
 		return
-	if (Input.is_action_pressed("fire") or TouchInputState.fire_held) and _cooldown <= 0.0 and _is_missile_selected():
+	var manual_control := not bool(_player.get("ai_controlled"))
+	if manual_control and (Input.is_action_pressed("fire") or TouchInputState.fire_held) and _cooldown <= 0.0 and _is_missile_selected():
 		_try_fire()
+
+
+func try_fire_ai() -> bool:
+	## Symmetric AI entry point: ignores the manual weapon selector and uses the
+	## normal cooldown, missile consumption, lock/datalink launch sequence.
+	if _cooldown > 0.0 or _player == null or _tracker == null or _enemy == null:
+		return false
+	if not bool(_player.get("alive")):
+		return false
+	return _try_fire()
+
+
+func get_ai_launch_cooldown_remaining() -> float:
+	return _cooldown
 
 
 func _is_missile_selected() -> bool:
@@ -56,9 +71,9 @@ func _is_missile_selected() -> bool:
 	return _weapon_state == null or not is_instance_valid(_weapon_state) or bool(_weapon_state.call("is_missile_selected"))
 
 
-func _try_fire() -> void:
+func _try_fire() -> bool:
 	if not _player.call("consume_missile"):
-		return
+		return false
 	var missile: Node2D = MissileScript.new()
 	add_child(missile)
 	var config := GameConfig.get_missile(_missile_id)
@@ -78,6 +93,7 @@ func _try_fire() -> void:
 	_missiles.append(missile)
 	_cooldown = GameConfig.MISSILE_LAUNCH_COOLDOWN_SECONDS
 	missile_fired.emit(missile)
+	return true
 
 
 func _on_missile_finished(_hit_target: bool, missile: Node2D) -> void:
