@@ -38,13 +38,24 @@ func _enter_tree() -> void:
 	if player == null or enemy == null:
 		return
 	# Apply the per-battle aircraft selection before children become ready and
-	# load their aircraft JSON (Quickstart randomizes each side; Solo uses F-35A).
+	# load their aircraft JSON (Quickstart randomizes each side; Solo uses the
+	# player's selections). Official Solo selections use battle-only aliases so
+	# they read the bundled canonical data without touching any local config file.
+	GameConfig.clear_runtime_aircraft_aliases()
 	var available := GameConfig.get_aircraft_ids()
 	var player_id := str(GameConfig.selected_player_aircraft_id)
 	var ai_id := str(GameConfig.selected_ai_aircraft_id)
-	if not available.has(player_id):
+	if GameConfig.selected_player_aircraft_official and not GameConfig.get_official_aircraft(player_id).is_empty():
+		var player_alias := "__official_player__" + player_id
+		GameConfig.register_runtime_aircraft_alias(player_alias, GameConfig.get_official_aircraft(player_id))
+		player_id = player_alias
+	elif not available.has(player_id):
 		player_id = GameConfig.DEFAULT_AIRCRAFT_ID
-	if not available.has(ai_id):
+	if GameConfig.selected_ai_aircraft_official and not GameConfig.get_official_aircraft(ai_id).is_empty():
+		var ai_alias := "__official_ai__" + ai_id
+		GameConfig.register_runtime_aircraft_alias(ai_alias, GameConfig.get_official_aircraft(ai_id))
+		ai_id = ai_alias
+	elif not available.has(ai_id):
 		ai_id = GameConfig.DEFAULT_AIRCRAFT_ID
 	player.set("aircraft_id", player_id)
 	enemy.set("aircraft_id", ai_id)

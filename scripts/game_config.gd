@@ -10,6 +10,10 @@ static var selected_player_ai_difficulty_index: int = 1
 ## Quickstart picks each side randomly from the available aircraft IDs.
 static var selected_player_aircraft_id: String = DEFAULT_AIRCRAFT_ID
 static var selected_ai_aircraft_id: String = DEFAULT_AIRCRAFT_ID
+## True when the corresponding Solo selection came from the bundled official
+## roster. MatchController turns it into a temporary runtime alias for battle.
+static var selected_player_aircraft_official: bool = false
+static var selected_ai_aircraft_official: bool = false
 ## Spectator/debug mode: both fighters are AI-controlled in the next battle.
 ## Session-only; normal Quickstart/Solo starts explicitly clear it.
 static var ai_vs_ai_mode: bool = false
@@ -55,6 +59,8 @@ static var _aircraft: Dictionary = {}
 static var _missiles: Dictionary = {}
 static var _official_aircraft: Dictionary = {}
 static var _official_missiles: Dictionary = {}
+## Battle-only aliases for canonical official selections (never written to disk).
+static var _runtime_aircraft_aliases: Dictionary = {}
 static var _loaded: bool = false
 static var _errors: Array[String] = []
 static var _using_bundled_fallback: bool = false
@@ -67,6 +73,7 @@ static func reload() -> void:
 	_missiles.clear()
 	_official_aircraft.clear()
 	_official_missiles.clear()
+	_runtime_aircraft_aliases.clear()
 	_errors.clear()
 	_using_bundled_fallback = false
 	var config_dir := GamePaths.user_config_dir()
@@ -228,7 +235,20 @@ static func _write_error_report() -> void:
 
 static func get_aircraft(id: String) -> Dictionary:
 	_ensure_loaded()
+	if _runtime_aircraft_aliases.has(id):
+		return (_runtime_aircraft_aliases[id] as Dictionary).duplicate(true)
 	return (_aircraft.get(id, {}) as Dictionary).duplicate(true)
+
+
+## Registers a battle-scoped canonical aircraft config under a unique alias id.
+## Used by Solo's official-roster selection so a modified local entry with the
+## same original id cannot shadow the official preset. Not persisted.
+static func register_runtime_aircraft_alias(alias_id: String, config: Dictionary) -> void:
+	_runtime_aircraft_aliases[alias_id] = config.duplicate(true)
+
+
+static func clear_runtime_aircraft_aliases() -> void:
+	_runtime_aircraft_aliases.clear()
 
 
 static func get_missile(id: String) -> Dictionary:

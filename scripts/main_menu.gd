@@ -37,7 +37,7 @@ const ITEMS := [
 	{"id": "exit", "label": "EXIT", "enabled": true},
 ]
 const DIFFICULTIES := ["ARCADE", "REALISTIC", "FULLSIM", "EXPOWER"]
-enum Page { MAIN, SOLO, SETTINGS, KEYS, DEBUG, AIRCRAFTS, CONFIG }
+enum Page { MAIN, SOLO, SETTINGS, KEYS, DEBUG, AIRCRAFTS, CONFIG, SOLO_AIRCRAFT }
 
 const SOLO_LEFT_X := 485.0
 const SOLO_SUB_X := 535.0
@@ -153,13 +153,23 @@ var _selected: int = 0
 var _page: int = Page.MAIN
 var _difficulty_index: int = 1
 var _solo_hover: String = ""
+var _solo_pick_side: int = 0
+var _solo_pick_focus_list: int = 0
+var _solo_pick_selected: Array[int] = [0, 0]
+var _solo_pick_scrolls: Array[float] = [0.0, 0.0]
+var _solo_pick_hover_list: int = -1
+var _solo_pick_hover_index: int = -1
+var _solo_pick_back_hover: bool = false
+var _solo_pick_context: int = 0
 var _settings_focus: int = 0
 var _settings_dragging_volume: bool = false
 var _keys_focus: int = 0
 var _waiting_binding: int = -1
 var _debug_focus: int = 0
-var _debug_left_aircraft_index: int = 0
-var _debug_right_aircraft_index: int = 0
+var _debug_left_aircraft_id: String = GameConfig.DEFAULT_AIRCRAFT_ID
+var _debug_right_aircraft_id: String = GameConfig.DEFAULT_AIRCRAFT_ID
+var _debug_left_aircraft_official: bool = false
+var _debug_right_aircraft_official: bool = false
 var _debug_left_difficulty_index: int = 1
 var _debug_right_difficulty_index: int = 1
 var _aircrafts_focus_list: int = 0
@@ -218,10 +228,6 @@ func _ready() -> void:
 	_difficulty_index = clampi(GameSettings.last_classic_1v1_difficulty_index, 0, DIFFICULTIES.size() - 1)
 	_debug_left_difficulty_index = _difficulty_index
 	_debug_right_difficulty_index = _difficulty_index
-	var debug_ids := GameConfig.get_aircraft_ids()
-	var default_aircraft_index := maxi(0, debug_ids.find(GameConfig.DEFAULT_AIRCRAFT_ID))
-	_debug_left_aircraft_index = default_aircraft_index
-	_debug_right_aircraft_index = default_aircraft_index
 	_dust_rng.randomize()
 	_dust_offset = Vector2(
 		_dust_rng.randf_range(0.0, DUST_SPACING_PX),
@@ -419,6 +425,29 @@ func _unhandled_input(event: InputEvent) -> void:
 				_config_activate_selected()
 			get_viewport().set_input_as_handled()
 			return
+		if _page == Page.SOLO_AIRCRAFT:
+			if key == KEY_ESCAPE or key == KEY_BACKSPACE:
+				_close_solo_aircraft_picker()
+			elif key == KEY_UP or key == KEY_W:
+				_solo_pick_move(-1)
+			elif key == KEY_DOWN or key == KEY_S:
+				_solo_pick_move(1)
+			elif key == KEY_LEFT or key == KEY_A:
+				_solo_pick_switch_list(-1)
+			elif key == KEY_RIGHT or key == KEY_D:
+				_solo_pick_switch_list(1)
+			elif key == KEY_PAGEUP:
+				_solo_pick_move(-5)
+			elif key == KEY_PAGEDOWN:
+				_solo_pick_move(5)
+			elif key == KEY_HOME:
+				_solo_pick_select_index(0)
+			elif key == KEY_END:
+				_solo_pick_select_index(_solo_pick_item_count(_solo_pick_focus_list) - 1)
+			elif key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_SPACE:
+				_solo_pick_choose_selected()
+			get_viewport().set_input_as_handled()
+			return
 		if _page == Page.SOLO:
 			if key == KEY_ESCAPE or key == KEY_BACKSPACE:
 				_return_to_main()
@@ -445,6 +474,9 @@ func _gui_input(event: InputEvent) -> void:
 	if _page == Page.CONFIG:
 		_gui_input_config(event)
 		return
+	if _page == Page.SOLO_AIRCRAFT:
+		_gui_input_solo_aircraft(event)
+		return
 	if _page == Page.AIRCRAFTS:
 		_gui_input_aircrafts(event)
 		return
@@ -460,6 +492,10 @@ func _gui_input(event: InputEvent) -> void:
 	if _page == Page.SOLO:
 		if event is InputEventMouseMotion:
 			var hover := ""
+			for side in range(2):
+				if _solo_aircraft_rect(side).has_point(event.position):
+					hover = "aircraft_%d" % side
+					break
 			for i in range(DIFFICULTIES.size()):
 				if _solo_diff_rect(i).has_point(event.position):
 					hover = "diff_%d" % i
@@ -481,6 +517,12 @@ func _gui_input(event: InputEvent) -> void:
 				_return_to_main()
 				get_viewport().set_input_as_handled()
 				return
+			for side in range(2):
+				if _solo_aircraft_rect(side).has_point(event.position):
+					_play_menu_click()
+					_open_solo_aircraft_picker(side)
+					get_viewport().set_input_as_handled()
+					return
 			if Rect2(440.0, 600.0, 420.0, 72.0).has_point(event.position):
 				# The active 1V1 mode entry: already selected, feedback only.
 				_play_menu_click()
@@ -577,9 +619,6 @@ func _enter_debug_page() -> void:
 		return
 	_page = Page.DEBUG
 	_debug_focus = 0
-	var ids := _debug_aircraft_ids()
-	_debug_left_aircraft_index = clampi(_debug_left_aircraft_index, 0, ids.size() - 1)
-	_debug_right_aircraft_index = clampi(_debug_right_aircraft_index, 0, ids.size() - 1)
 	_debug_left_difficulty_index = clampi(_debug_left_difficulty_index, 0, DIFFICULTIES.size() - 1)
 	_debug_right_difficulty_index = clampi(_debug_right_difficulty_index, 0, DIFFICULTIES.size() - 1)
 	queue_redraw()
@@ -1301,19 +1340,14 @@ func _debug_back_rect() -> Rect2:
 	return Rect2(440.0, 712.0, 500.0, 76.0)
 
 
-func _debug_aircraft_ids() -> Array:
-	var ids := GameConfig.get_aircraft_ids()
-	if ids.is_empty():
-		return [GameConfig.DEFAULT_AIRCRAFT_ID]
-	return ids
-
-
 func _debug_aircraft_name(side: int) -> String:
-	var ids := _debug_aircraft_ids()
-	var idx := _debug_left_aircraft_index if side == 0 else _debug_right_aircraft_index
-	idx = clampi(idx, 0, ids.size() - 1)
-	var aircraft := GameConfig.get_aircraft(str(ids[idx]))
-	return str(aircraft.get("display_name", ids[idx])).to_upper()
+	var id := _debug_left_aircraft_id if side == 0 else _debug_right_aircraft_id
+	var official := _debug_left_aircraft_official if side == 0 else _debug_right_aircraft_official
+	var aircraft := GameConfig.get_official_aircraft(id) if official else GameConfig.get_aircraft(id)
+	if aircraft.is_empty():
+		aircraft = GameConfig.get_aircraft(id) if official else GameConfig.get_official_aircraft(id)
+	var display := str(aircraft.get("display_name", id)).strip_edges()
+	return (display if not display.is_empty() else id).to_upper()
 
 
 func _debug_col_x(side: int) -> float:
@@ -1354,16 +1388,6 @@ func _debug_adjust(focus: int, direction: int) -> void:
 			_debug_right_difficulty_index = posmod(_debug_right_difficulty_index + direction, DIFFICULTIES.size())
 		_play_menu_click()
 		queue_redraw()
-	elif focus == 1 or focus == 3:
-		var ids := _debug_aircraft_ids()
-		if ids.size() <= 1:
-			return
-		if focus == 1:
-			_debug_left_aircraft_index = posmod(_debug_left_aircraft_index + direction, ids.size())
-		else:
-			_debug_right_aircraft_index = posmod(_debug_right_aircraft_index + direction, ids.size())
-		_play_menu_click()
-		queue_redraw()
 
 
 func _gui_input_debug(event: InputEvent) -> void:
@@ -1377,8 +1401,11 @@ func _gui_input_debug(event: InputEvent) -> void:
 		if hit < 0:
 			return
 		_debug_focus = hit
-		if hit == 1 or hit == 2 or hit == 3 or hit == 4:
-			var rect := _debug_aircraft_rect(0 if hit <= 2 else 1) if hit == 1 or hit == 3 else _debug_difficulty_rect(0 if hit == 2 else 1)
+		if hit == 1 or hit == 3:
+			_play_menu_click()
+			_open_solo_aircraft_picker(0 if hit == 1 else 1, 1)
+		elif hit == 2 or hit == 4:
+			var rect := _debug_difficulty_rect(0 if hit == 2 else 1)
 			var rel_x: float = float(event.position.x) - rect.position.x
 			if rel_x < 70.0:
 				_debug_adjust(hit, -1)
@@ -1399,15 +1426,18 @@ func _debug_activate() -> void:
 			_play_menu_click()
 			_debug_focus = 1
 			queue_redraw()
-		1, 2, 3, 4, 5, 6:
+		1, 3:
+			_play_menu_click()
+			_open_solo_aircraft_picker(0 if _debug_focus == 1 else 1, 1)
+		2, 4:
+			_debug_adjust(_debug_focus, 1)
+		5, 6:
 			if _debug_focus == 5:
 				_play_menu_click()
 				_start_ai_vs_ai()
 			elif _debug_focus == 6:
 				_play_menu_click()
 				_return_to_main()
-			else:
-				_debug_adjust(_debug_focus, 1)
 		_:
 			_start_ai_vs_ai()
 
@@ -1571,9 +1601,6 @@ func _start_battle() -> void:
 		return
 	_play_menu_click()
 	GameConfig.ai_vs_ai_mode = false
-	# Solo page currently uses the default F-35A for both sides.
-	GameConfig.selected_player_aircraft_id = GameConfig.DEFAULT_AIRCRAFT_ID
-	GameConfig.selected_ai_aircraft_id = GameConfig.DEFAULT_AIRCRAFT_ID
 	_begin_battle(_difficulty_index)
 
 
@@ -1590,6 +1617,8 @@ func _pick_random_aircraft_ids() -> void:
 		ai_id = str(ids[rng.randi_range(0, ids.size() - 1)])
 	GameConfig.selected_player_aircraft_id = player_id
 	GameConfig.selected_ai_aircraft_id = ai_id
+	GameConfig.selected_player_aircraft_official = false
+	GameConfig.selected_ai_aircraft_official = false
 
 
 func _start_quickstart() -> void:
@@ -1612,9 +1641,10 @@ func _start_ai_vs_ai() -> void:
 	if _battle_start_pending:
 		return
 	GameConfig.ai_vs_ai_mode = true
-	var ids := _debug_aircraft_ids()
-	GameConfig.selected_player_aircraft_id = str(ids[clampi(_debug_left_aircraft_index, 0, ids.size() - 1)])
-	GameConfig.selected_ai_aircraft_id = str(ids[clampi(_debug_right_aircraft_index, 0, ids.size() - 1)])
+	GameConfig.selected_player_aircraft_id = _debug_left_aircraft_id
+	GameConfig.selected_ai_aircraft_id = _debug_right_aircraft_id
+	GameConfig.selected_player_aircraft_official = _debug_left_aircraft_official
+	GameConfig.selected_ai_aircraft_official = _debug_right_aircraft_official
 	GameConfig.selected_player_ai_difficulty_index = clampi(_debug_left_difficulty_index, 0, 3)
 	_begin_battle(clampi(_debug_right_difficulty_index, 0, 3), false)
 
@@ -1653,6 +1683,296 @@ func _solo_back_rect() -> Rect2:
 	return Rect2(440.0, 1110.0, 300.0, 70.0)
 
 
+func _solo_aircraft_rect(side: int) -> Rect2:
+	return Rect2(SOLO_RIGHT_X, 500.0 if side == 0 else 670.0, 900.0, 80.0)
+
+
+func _solo_current_id(side: int) -> String:
+	return GameConfig.selected_player_aircraft_id if side == 0 else GameConfig.selected_ai_aircraft_id
+
+
+func _solo_current_official_flag(side: int) -> bool:
+	return GameConfig.selected_player_aircraft_official if side == 0 else GameConfig.selected_ai_aircraft_official
+
+
+func _solo_current_name(side: int) -> String:
+	var id := _solo_current_id(side)
+	var entry: Dictionary
+	if _solo_current_official_flag(side):
+		entry = GameConfig.get_official_aircraft(id)
+	else:
+		entry = GameConfig.get_aircraft(id)
+		if entry.is_empty():
+			entry = GameConfig.get_official_aircraft(id)
+	var display := str(entry.get("display_name", "")).strip_edges()
+	if not display.is_empty():
+		return display
+	return id if not id.is_empty() else "NONE"
+
+
+## Which side of the Solo picker contains the current selection. A legacy
+## default (no official flag yet) may still match the local official entry.
+func _solo_effective_selection_list(side: int) -> int:
+	var id := _solo_current_id(side)
+	if _solo_current_official_flag(side) and not GameConfig.get_official_aircraft(id).is_empty():
+		return 0
+	var local := GameConfig.get_aircraft(id)
+	if not local.is_empty():
+		return 0 if GameConfig.is_official_aircraft(id) else 1
+	return 0 if not GameConfig.get_official_aircraft(id).is_empty() else 1
+
+
+func _picker_current_id() -> String:
+	if _solo_pick_context == 1:
+		return _debug_left_aircraft_id if _solo_pick_side == 0 else _debug_right_aircraft_id
+	return _solo_current_id(_solo_pick_side)
+
+
+func _picker_current_official_flag() -> bool:
+	if _solo_pick_context == 1:
+		return _debug_left_aircraft_official if _solo_pick_side == 0 else _debug_right_aircraft_official
+	return _solo_current_official_flag(_solo_pick_side)
+
+
+func _picker_effective_selection_list() -> int:
+	var id := _picker_current_id()
+	if _picker_current_official_flag() and not GameConfig.get_official_aircraft(id).is_empty():
+		return 0
+	var local := GameConfig.get_aircraft(id)
+	if not local.is_empty():
+		return 0 if GameConfig.is_official_aircraft(id) else 1
+	return 0 if not GameConfig.get_official_aircraft(id).is_empty() else 1
+
+
+func _solo_pick_ids(list: int) -> Array:
+	if list == 0:
+		return GameConfig.get_official_aircraft_ids()
+	var ids: Array = []
+	for raw_id in GameConfig.get_aircraft_ids():
+		var id := str(raw_id)
+		if not GameConfig.is_official_aircraft(id):
+			ids.append(id)
+	return ids
+
+
+func _solo_pick_item_count(list: int) -> int:
+	return _solo_pick_ids(list).size()
+
+
+func _solo_pick_entry(list: int, index: int) -> Dictionary:
+	var ids := _solo_pick_ids(list)
+	if index < 0 or index >= ids.size():
+		return {}
+	var id := str(ids[index])
+	return GameConfig.get_official_aircraft(id) if list == 0 else GameConfig.get_aircraft(id)
+
+
+func _solo_pick_display_name(list: int, index: int) -> String:
+	var ids := _solo_pick_ids(list)
+	if index < 0 or index >= ids.size():
+		return ""
+	var entry := _solo_pick_entry(list, index)
+	var display := str(entry.get("display_name", "")).strip_edges()
+	return display if not display.is_empty() else str(ids[index])
+
+
+func _solo_pick_view_rect(list: int) -> Rect2:
+	return _aircrafts_view_rect(list)
+
+
+func _solo_pick_max_scroll(list: int) -> float:
+	var count := _solo_pick_item_count(list)
+	if count <= 0:
+		return 0.0
+	var content_height := float(count) * AIRCRAFTS_ITEM_H + float(count - 1) * AIRCRAFTS_ITEM_GAP
+	return maxf(0.0, content_height - AIRCRAFTS_VIEW_H)
+
+
+func _solo_pick_item_rect(list: int, index: int) -> Rect2:
+	var view := _solo_pick_view_rect(list)
+	return Rect2(view.position.x, view.position.y + float(index) * AIRCRAFTS_ITEM_STRIDE - _solo_pick_scrolls[list], view.size.x, AIRCRAFTS_ITEM_H)
+
+
+func _solo_pick_list_at(position: Vector2) -> int:
+	for list in range(2):
+		if _solo_pick_view_rect(list).has_point(position):
+			return list
+	return -1
+
+
+func _solo_pick_index_at(list: int, position: Vector2) -> int:
+	if not _solo_pick_view_rect(list).has_point(position):
+		return -1
+	for index in range(_solo_pick_item_count(list)):
+		if _solo_pick_item_rect(list, index).has_point(position):
+			return index
+	return -1
+
+
+func _solo_pick_ensure_visible(list: int, index: int) -> void:
+	if index < 0 or index >= _solo_pick_item_count(list):
+		return
+	var top := float(index) * AIRCRAFTS_ITEM_STRIDE
+	var bottom := top + AIRCRAFTS_ITEM_H
+	var scroll: float = _solo_pick_scrolls[list]
+	if top < scroll:
+		scroll = top
+	elif bottom > scroll + AIRCRAFTS_VIEW_H:
+		scroll = bottom - AIRCRAFTS_VIEW_H
+	_solo_pick_scrolls[list] = clampf(scroll, 0.0, _solo_pick_max_scroll(list))
+
+
+func _open_solo_aircraft_picker(side: int, context: int = 0) -> void:
+	_solo_pick_context = clampi(context, 0, 1)
+	_solo_pick_side = clampi(side, 0, 1)
+	_solo_pick_hover_list = -1
+	_solo_pick_hover_index = -1
+	_solo_pick_back_hover = false
+	var current_id := _picker_current_id()
+	var current_list := _picker_effective_selection_list()
+	for list in range(2):
+		var ids := _solo_pick_ids(list)
+		var index := 0
+		if list == current_list:
+			var found := ids.find(current_id)
+			if found >= 0:
+				index = found
+		_solo_pick_selected[list] = clampi(index, 0, maxi(ids.size() - 1, 0))
+		_solo_pick_scrolls[list] = 0.0
+		_solo_pick_ensure_visible(list, _solo_pick_selected[list])
+	_solo_pick_focus_list = current_list
+	if _solo_pick_item_count(_solo_pick_focus_list) <= 0:
+		_solo_pick_focus_list = 1 - current_list
+	_page = Page.SOLO_AIRCRAFT
+	queue_redraw()
+
+
+func _close_solo_aircraft_picker() -> void:
+	_solo_pick_hover_list = -1
+	_solo_pick_hover_index = -1
+	_solo_pick_back_hover = false
+	if _solo_pick_context == 1:
+		_page = Page.DEBUG
+		_debug_focus = 1 if _solo_pick_side == 0 else 3
+	else:
+		_page = Page.SOLO
+		_solo_hover = ""
+	_solo_pick_context = 0
+	queue_redraw()
+
+
+func _solo_pick_select_index(index: int) -> void:
+	var list := _solo_pick_focus_list
+	var count := _solo_pick_item_count(list)
+	if count <= 0:
+		return
+	var new_index := clampi(index, 0, count - 1)
+	if new_index == _solo_pick_selected[list]:
+		return
+	_solo_pick_selected[list] = new_index
+	_solo_pick_ensure_visible(list, new_index)
+	_solo_pick_hover_list = -1
+	_solo_pick_hover_index = -1
+	_play_menu_click()
+	queue_redraw()
+
+
+func _solo_pick_move(direction: int) -> void:
+	_solo_pick_select_index(_solo_pick_selected[_solo_pick_focus_list] + direction)
+
+
+func _solo_pick_switch_list(direction: int) -> void:
+	var next := clampi(_solo_pick_focus_list + direction, 0, 1)
+	if next == _solo_pick_focus_list or _solo_pick_item_count(next) <= 0:
+		return
+	_solo_pick_focus_list = next
+	_solo_pick_ensure_visible(next, _solo_pick_selected[next])
+	_solo_pick_hover_list = -1
+	_solo_pick_hover_index = -1
+	_play_menu_click()
+	queue_redraw()
+
+
+func _solo_pick_choose_selected() -> void:
+	_choose_solo_aircraft(_solo_pick_focus_list, _solo_pick_selected[_solo_pick_focus_list])
+
+
+func _choose_solo_aircraft(list: int, index: int) -> void:
+	var ids := _solo_pick_ids(list)
+	if index < 0 or index >= ids.size():
+		return
+	var id := str(ids[index])
+	if _solo_pick_context == 1:
+		if _solo_pick_side == 0:
+			_debug_left_aircraft_id = id
+			_debug_left_aircraft_official = list == 0
+		else:
+			_debug_right_aircraft_id = id
+			_debug_right_aircraft_official = list == 0
+		_page = Page.DEBUG
+		_debug_focus = 1 if _solo_pick_side == 0 else 3
+	else:
+		if _solo_pick_side == 0:
+			GameConfig.selected_player_aircraft_id = id
+			GameConfig.selected_player_aircraft_official = list == 0
+		else:
+			GameConfig.selected_ai_aircraft_id = id
+			GameConfig.selected_ai_aircraft_official = list == 0
+		_page = Page.SOLO
+		_solo_hover = ""
+	_play_menu_click()
+	_solo_pick_context = 0
+	_solo_pick_hover_list = -1
+	_solo_pick_hover_index = -1
+	queue_redraw()
+
+
+func _gui_input_solo_aircraft(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var hover_list := _solo_pick_list_at(event.position)
+		var hover_index := _solo_pick_index_at(hover_list, event.position) if hover_list >= 0 else -1
+		var back_hover := AIRCRAFTS_BACK_RECT.has_point(event.position)
+		var changed := false
+		if hover_list != _solo_pick_hover_list or hover_index != _solo_pick_hover_index:
+			_solo_pick_hover_list = hover_list
+			_solo_pick_hover_index = hover_index
+			changed = true
+		if hover_index >= 0 and _solo_pick_focus_list != hover_list:
+			_solo_pick_focus_list = hover_list
+			_solo_pick_ensure_visible(hover_list, _solo_pick_selected[hover_list])
+			changed = true
+		if back_hover != _solo_pick_back_hover:
+			_solo_pick_back_hover = back_hover
+			changed = true
+		if changed:
+			queue_redraw()
+		return
+	if event is InputEventMouseButton:
+		if event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			if AIRCRAFTS_BACK_RECT.has_point(event.position):
+				_play_menu_click()
+				_close_solo_aircraft_picker()
+				get_viewport().set_input_as_handled()
+				return
+			var list := _solo_pick_list_at(event.position)
+			var index := _solo_pick_index_at(list, event.position) if list >= 0 else -1
+			if list >= 0 and index >= 0:
+				_solo_pick_focus_list = list
+				_solo_pick_selected[list] = index
+				_choose_solo_aircraft(list, index)
+				get_viewport().set_input_as_handled()
+			return
+		var list := _solo_pick_list_at(event.position)
+		if list >= 0 and (event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			var direction := -1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0
+			var rows := direction * 3.0 * maxf(float(event.factor), 1.0)
+			_solo_pick_scrolls[list] = clampf(_solo_pick_scrolls[list] + rows * AIRCRAFTS_ITEM_STRIDE, 0.0, _solo_pick_max_scroll(list))
+			_solo_pick_hover_list = -1
+			_solo_pick_hover_index = -1
+			queue_redraw()
+			get_viewport().set_input_as_handled()
+
+
 func _draw() -> void:
 	# Clean black canvas; final art/background is intentionally not defined yet.
 	draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK, true)
@@ -1667,6 +1987,8 @@ func _draw() -> void:
 		_draw_text("DEBUG MODE ON", Vector2(VERSION_ORIGIN.x, VERSION_ORIGIN.y + 34.0), 3.0, Color(1.0, 0.72, 0.35, 1.0))
 	if _page == Page.SOLO:
 		_draw_solo_page()
+	elif _page == Page.SOLO_AIRCRAFT:
+		_draw_solo_aircraft_page()
 	elif _page == Page.SETTINGS:
 		_draw_settings_page()
 	elif _page == Page.KEYS:
@@ -1725,12 +2047,20 @@ func _draw_debug_page() -> void:
 		_draw_text("LEFT AI" if side == 0 else "RIGHT AI", Vector2(col_x, 470.0), 7.0, white)
 		_draw_text("AIRCRAFT", Vector2(col_x, 545.0), 4.0, heading_color)
 		var aircraft_rect := _debug_aircraft_rect(side)
-		var aircraft_arrow_color := dim
-		if _debug_aircraft_ids().size() > 1:
-			aircraft_arrow_color = white if _debug_focus == aircraft_focus else light
-		_draw_text("<", Vector2(col_x + 4.0, aircraft_rect.position.y + 20.0), 6.0, aircraft_arrow_color)
-		_draw_text(">", Vector2(col_x + 486.0, aircraft_rect.position.y + 20.0), 6.0, aircraft_arrow_color)
-		_draw_text(_debug_aircraft_name(side), Vector2(col_x + 68.0, aircraft_rect.position.y + 20.0), 6.0, white)
+		var aircraft_focused := _debug_focus == aircraft_focus
+		if aircraft_focused:
+			draw_rect(aircraft_rect, Color(0.10, 0.12, 0.15, 1.0), true)
+		draw_rect(aircraft_rect, white if aircraft_focused else Color(0.45, 0.48, 0.54, 1.0), false, 3.0)
+		var aircraft_name := _debug_aircraft_name(side)
+		var aircraft_scale := 6.0
+		var aircraft_max_width := aircraft_rect.size.x - 44.0 - 150.0
+		while aircraft_scale > 3.0 and UiFont.text_width(aircraft_name, aircraft_scale) > aircraft_max_width:
+			aircraft_scale -= 0.2
+		UiFont.draw_top_left(self, aircraft_name, Vector2(aircraft_rect.position.x + 22.0, aircraft_rect.position.y + (aircraft_rect.size.y - UiFont.pixel_height(aircraft_scale)) * 0.5), aircraft_scale, white)
+		var aircraft_hint := "SELECT"
+		var aircraft_hint_scale := 2.5
+		var aircraft_hint_x := aircraft_rect.end.x - 22.0 - UiFont.text_width(aircraft_hint, aircraft_hint_scale)
+		UiFont.draw_top_left(self, aircraft_hint, Vector2(aircraft_hint_x, aircraft_rect.position.y + (aircraft_rect.size.y - UiFont.pixel_height(aircraft_hint_scale)) * 0.5), aircraft_hint_scale, light if aircraft_focused else dim)
 		_draw_text("DIFFICULTY", Vector2(col_x, 675.0), 4.0, heading_color)
 		var difficulty_rect := _debug_difficulty_rect(side)
 		var difficulty_focus_color := white if _debug_focus == difficulty_focus else light
@@ -1745,6 +2075,93 @@ func _draw_debug_page() -> void:
 	draw_rect(start_rect, white if _debug_focus == 5 else Color(0.45, 0.48, 0.54, 1.0), false, 3.0)
 	var start_width := UiFont.text_width("START", 8.0)
 	_draw_text("START", start_rect.position + Vector2((start_rect.size.x - start_width) * 0.5, (start_rect.size.y - UiFont.pixel_height(8.0)) * 0.5), 8.0, white if _debug_focus == 5 else light)
+
+
+func _draw_solo_pick_scrollbar(list: int, view: Rect2) -> void:
+	var max_scroll := _solo_pick_max_scroll(list)
+	if max_scroll <= 0.0:
+		return
+	var light := Color(0.72, 0.75, 0.80, 1.0)
+	var count := _solo_pick_item_count(list)
+	var content_height := float(count) * AIRCRAFTS_ITEM_H + float(count - 1) * AIRCRAFTS_ITEM_GAP
+	var track_x := view.end.x + 16.0
+	draw_rect(Rect2(track_x, view.position.y, 8.0, view.size.y), Color(0.20, 0.22, 0.26, 1.0), true)
+	var thumb_height := maxf(48.0, view.size.y * view.size.y / content_height)
+	var t := clampf(float(_solo_pick_scrolls[list]) / max_scroll, 0.0, 1.0)
+	draw_rect(Rect2(track_x, view.position.y + t * (view.size.y - thumb_height), 8.0, thumb_height), light, true)
+
+
+func _draw_solo_pick_item(list: int, index: int, view: Rect2) -> void:
+	var rect := _solo_pick_item_rect(list, index)
+	var visible_rect := rect.intersection(view)
+	if visible_rect.size.x <= 0.1 or visible_rect.size.y <= 0.1:
+		return
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var light := Color(0.72, 0.75, 0.80, 1.0)
+	var selected := index == _solo_pick_selected[list]
+	var focused := list == _solo_pick_focus_list
+	var hovered := list == _solo_pick_hover_list and index == _solo_pick_hover_index
+	var fill := Color(0.0, 0.0, 0.0, 1.0)
+	if selected:
+		fill = Color(0.10, 0.12, 0.15, 1.0) if focused else Color(0.06, 0.07, 0.09, 1.0)
+	elif hovered:
+		fill = Color(0.07, 0.08, 0.10, 1.0)
+	draw_rect(visible_rect, fill, true)
+	var border := Color(0.38, 0.41, 0.46, 1.0)
+	if hovered or (focused and selected):
+		border = white
+	elif selected:
+		border = Color(0.62, 0.66, 0.72, 1.0)
+	elif focused:
+		border = Color(0.56, 0.60, 0.67, 1.0)
+	var border_width := 3.0 if hovered or (focused and selected) else 2.0
+	_draw_aircrafts_item_border(rect, view, border, border_width)
+	if rect.position.y >= view.position.y - 0.01 and rect.end.y <= view.end.y + 0.01:
+		var ids := _solo_pick_ids(list)
+		var id := str(ids[index]) if index >= 0 and index < ids.size() else ""
+		var current := list == _picker_effective_selection_list() and id == _picker_current_id()
+		var text := _solo_pick_display_name(list, index)
+		var x := rect.position.x + AIRCRAFTS_NAME_PAD_X
+		var reserve := 220.0 if current else 0.0
+		var available_width := rect.size.x - AIRCRAFTS_NAME_PAD_X * 2.0 - reserve
+		var pixel_scale := 8.0
+		while pixel_scale > 3.0 and UiFont.text_width(text, pixel_scale) > available_width:
+			pixel_scale -= 0.2
+		var y := rect.position.y + (rect.size.y - UiFont.pixel_height(pixel_scale)) * 0.5
+		UiFont.draw_top_left(self, text, Vector2(x, y), pixel_scale, white if selected or hovered else light)
+		if current:
+			var tag := "CURRENT"
+			var tag_scale := 3.0
+			var tag_x := rect.end.x - AIRCRAFTS_NAME_PAD_X - UiFont.text_width(tag, tag_scale)
+			var tag_y := rect.position.y + (rect.size.y - UiFont.pixel_height(tag_scale)) * 0.5
+			UiFont.draw_top_left(self, tag, Vector2(tag_x, tag_y), tag_scale, Color(0.72, 0.90, 0.78, 1.0))
+
+
+func _draw_solo_aircraft_page() -> void:
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var light := Color(0.72, 0.75, 0.80, 1.0)
+	var dim := Color(0.50, 0.53, 0.58, 1.0)
+	var side_name := ("PLAYER" if _solo_pick_side == 0 else "AI") if _solo_pick_context == 0 else ("LEFT AI" if _solo_pick_side == 0 else "RIGHT AI")
+	_draw_text("SELECT %s AIRCRAFT" % side_name, Vector2(80.0, 312.0), 5.0, white)
+	_draw_config_text_right("CLICK AIRCRAFT TO SELECT   ·   ESC TO CANCEL", 2480.0, 330.0, 3.0, dim)
+	draw_line(Vector2(1280.0, 390.0), Vector2(1280.0, 1240.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
+	for list in range(2):
+		var view := _solo_pick_view_rect(list)
+		_draw_text("OFFICIAL AIRCRAFT" if list == 0 else "CUSTOM AIRCRAFT", Vector2(view.position.x, AIRCRAFTS_HEADER_Y), 6.0, white if list == _solo_pick_focus_list else light)
+		var count := _solo_pick_item_count(list)
+		if count == 0:
+			_draw_text("NO ENTRIES", Vector2(view.position.x + AIRCRAFTS_NAME_PAD_X, view.position.y + 44.0), 4.0, dim)
+		for index in range(count):
+			var rect := _solo_pick_item_rect(list, index)
+			if rect.end.y <= view.position.y:
+				continue
+			if rect.position.y >= view.end.y:
+				break
+			_draw_solo_pick_item(list, index, view)
+		_draw_solo_pick_scrollbar(list, view)
+	if _solo_pick_back_hover:
+		_draw_text(">", Vector2(465.0, 1292.0), 7.0, white)
+	_draw_text("BACK", Vector2(535.0, 1292.0), 7.0, white if _solo_pick_back_hover else light)
 
 
 func _draw_solo_page() -> void:
@@ -1762,14 +2179,23 @@ func _draw_solo_page() -> void:
 	_draw_text("CREATIVE", Vector2(SOLO_LEFT_X, 910.0), 8.0, dim)
 	_draw_text("BACK", Vector2(SOLO_LEFT_X, 1135.0), 7.0, white if _solo_hover == "back" else light)
 	# ----- Right: player/AI aircraft and AI difficulty -----
-	_draw_text("PLAYER AIRCRAFT", Vector2(SOLO_RIGHT_X, 462.0), 5.0, heading_color)
-	_draw_text("<", Vector2(SOLO_SELECTOR_X, 535.0), 7.0, dim)
-	_draw_text("F-35A", Vector2(SOLO_SELECTOR_LABEL_X, 535.0), 7.0, white)
-	_draw_text(">", Vector2(SOLO_SELECTOR_LABEL_X + UiFont.text_width("F-35A", 7.0) + 42.0, 535.0), 7.0, dim)
-	_draw_text("AI AIRCRAFT", Vector2(SOLO_RIGHT_X, 635.0), 5.0, heading_color)
-	_draw_text("<", Vector2(SOLO_SELECTOR_X, 705.0), 7.0, dim)
-	_draw_text("F-35A", Vector2(SOLO_SELECTOR_LABEL_X, 705.0), 7.0, white)
-	_draw_text(">", Vector2(SOLO_SELECTOR_LABEL_X + UiFont.text_width("F-35A", 7.0) + 42.0, 705.0), 7.0, dim)
+	for side in range(2):
+		_draw_text("PLAYER AIRCRAFT" if side == 0 else "AI AIRCRAFT", Vector2(SOLO_RIGHT_X, 462.0 if side == 0 else 635.0), 5.0, heading_color)
+		var box := _solo_aircraft_rect(side)
+		var hovered := _solo_hover == "aircraft_%d" % side
+		if hovered:
+			draw_rect(box, Color(0.10, 0.12, 0.15, 1.0), true)
+		draw_rect(box, white if hovered else Color(0.45, 0.48, 0.54, 1.0), false, 3.0)
+		var name_text := _solo_current_name(side)
+		var name_scale := 7.0
+		var max_name_width := box.size.x - 72.0 - 190.0
+		while name_scale > 3.5 and UiFont.text_width(name_text, name_scale) > max_name_width:
+			name_scale -= 0.2
+		_draw_text(name_text, Vector2(box.position.x + 36.0, box.position.y + (box.size.y - UiFont.pixel_height(name_scale)) * 0.5), name_scale, white)
+		var hint := "SELECT"
+		var hint_scale := 3.0
+		var hint_x := box.end.x - 28.0 - UiFont.text_width(hint, hint_scale)
+		UiFont.draw_top_left(self, hint, Vector2(hint_x, box.position.y + (box.size.y - UiFont.pixel_height(hint_scale)) * 0.5), hint_scale, light if hovered else dim)
 	_draw_text("AI DIFFICULTY", Vector2(SOLO_RIGHT_X, 812.0), 5.0, heading_color)
 	for i in range(DIFFICULTIES.size()):
 		var y := SOLO_DIFF_START_Y + i * SOLO_DIFF_ROW_HEIGHT
