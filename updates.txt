@@ -1,3 +1,9 @@
+Android 早期预览版 v0.1.0（Debug，预发布）
+首个安卓早期测试包：arm64-v8a、debug 签名、开发包名 com.example.pixelbvr；尚未在真机验证，不是稳定版
+安卓端隐藏 AIRCRAFTS 与 LAN；首次启动默认开启 TOUCH MODE
+战斗区全屏，小地图/状态读数直接悬浮在战斗区上
+触屏按钮在 PC 版基础上放大 1.25 倍：油门移到屏幕左下，RELOAD/SWITCH/CHAFF 竖排在油门右侧，FIRE 在右下，暂停在右上
+后续包名、签名或版本可能变化，届时可能需要卸载旧测试包再安装
 v0.12
 加入了 QUICKSTART：主菜单直接进入 Classic 1v1，双方机型随机（当前仅 F-35A），AI 难度沿用上次 Classic 1v1 的选择（默认 Realistic）
 加入了触屏操作模式：在 Settings → TOUCH MODE 开启后，可点击/拖动战斗区设定目标航向，白色圆圈指针跟随并在松手后淡出

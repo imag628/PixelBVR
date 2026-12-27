@@ -39,6 +39,8 @@ const CLUSTER_GAP := 24.0
 const FIRE_SCREEN_MARGIN := 64.0
 const PAUSE_TOP_MARGIN := 56.0
 const PAUSE_RIGHT_MARGIN := 56.0
+## Touch controls are 1.25x larger on Android than the tuned PC layout.
+const ANDROID_LAYOUT_SCALE := 1.25
 ## Pressed controls fade to this opacity; release returns smoothly to 1.0.
 const PRESSED_FADE_TARGET := 0.38
 const PRESSED_FADE_SPEED := 6.0
@@ -172,29 +174,46 @@ func _screen_rect() -> Rect2:
 	return get_viewport_rect()
 
 
+func _is_android_layout() -> bool:
+	return OS.has_feature("android") or OS.get_cmdline_user_args().has("--android-preview")
+
+
+func _layout_scale() -> float:
+	return ANDROID_LAYOUT_SCALE if _is_android_layout() else 1.0
+
+
+func _fire_radius() -> float:
+	return FIRE_RADIUS * _layout_scale()
+
+
 func _fire_center() -> Vector2:
 	var rect := _screen_rect()
-	return rect.end - Vector2(FIRE_SCREEN_MARGIN + FIRE_RADIUS, FIRE_SCREEN_MARGIN + FIRE_RADIUS)
+	var radius := _fire_radius()
+	return rect.end - Vector2(FIRE_SCREEN_MARGIN + radius, FIRE_SCREEN_MARGIN + radius)
 
 
 func _button_rects() -> Dictionary:
 	var rect := _screen_rect()
+	var scale := _layout_scale()
+	var throttle_size := THROTTLE_SIZE * scale
+	var function_size := FUNCTION_SIZE * scale
+	var pause_size := PAUSE_SIZE * scale
 	var bottom := rect.end.y - LAYOUT_BOTTOM_MARGIN
 	var left := rect.position.x + LAYOUT_LEFT_MARGIN
-	var function_x := left + THROTTLE_SIZE.x + CLUSTER_GAP
+	var function_x := left + throttle_size.x + CLUSTER_GAP
 	return {
-		"throttle_up": Rect2(left, bottom - THROTTLE_SIZE.y * 2.0 - THROTTLE_GAP, THROTTLE_SIZE.x, THROTTLE_SIZE.y),
-		"throttle_down": Rect2(left, bottom - THROTTLE_SIZE.y, THROTTLE_SIZE.x, THROTTLE_SIZE.y),
-		"chaff": Rect2(function_x, bottom - FUNCTION_SIZE.y, FUNCTION_SIZE.x, FUNCTION_SIZE.y),
-		"switch_weapon": Rect2(function_x, bottom - FUNCTION_SIZE.y * 2.0 - FUNCTION_GAP, FUNCTION_SIZE.x, FUNCTION_SIZE.y),
-		"reload": Rect2(function_x, bottom - FUNCTION_SIZE.y * 3.0 - FUNCTION_GAP * 2.0, FUNCTION_SIZE.x, FUNCTION_SIZE.y),
-		"pause": Rect2(rect.end.x - PAUSE_RIGHT_MARGIN - PAUSE_SIZE.x, rect.position.y + PAUSE_TOP_MARGIN, PAUSE_SIZE.x, PAUSE_SIZE.y),
+		"throttle_up": Rect2(left, bottom - throttle_size.y * 2.0 - THROTTLE_GAP, throttle_size.x, throttle_size.y),
+		"throttle_down": Rect2(left, bottom - throttle_size.y, throttle_size.x, throttle_size.y),
+		"chaff": Rect2(function_x, bottom - function_size.y, function_size.x, function_size.y),
+		"switch_weapon": Rect2(function_x, bottom - function_size.y * 2.0 - FUNCTION_GAP, function_size.x, function_size.y),
+		"reload": Rect2(function_x, bottom - function_size.y * 3.0 - FUNCTION_GAP * 2.0, function_size.x, function_size.y),
+		"pause": Rect2(rect.end.x - PAUSE_RIGHT_MARGIN - pause_size.x, rect.position.y + PAUSE_TOP_MARGIN, pause_size.x, pause_size.y),
 	}
 
 
 func _button_at(canvas_position: Vector2) -> String:
 	var rects := _button_rects()
-	if canvas_position.distance_to(_fire_center()) <= FIRE_RADIUS:
+	if canvas_position.distance_to(_fire_center()) <= _fire_radius():
 		return "fire"
 	for button_id in ["pause", "chaff", "switch_weapon", "reload", "throttle_up", "throttle_down"]:
 		if (rects[button_id] as Rect2).has_point(canvas_position):
@@ -414,8 +433,9 @@ func _button_style(pressed: bool, fade: float, corner_radius: int = 34) -> Style
 	var border := PRESSED_BORDER if pressed else IDLE_BORDER
 	style.bg_color = Color(fill.r, fill.g, fill.b, fill.a * fade)
 	style.border_color = Color(border.r, border.g, border.b, border.a * fade)
-	style.set_border_width_all(4)
-	style.set_corner_radius_all(corner_radius)
+	var scale := _layout_scale()
+	style.set_border_width_all(maxi(1, int(round(4.0 * scale))))
+	style.set_corner_radius_all(maxi(1, int(round(float(corner_radius) * scale))))
 	return style
 
 
@@ -423,6 +443,7 @@ func _draw() -> void:
 	if not _active:
 		return
 	var rects := _button_rects()
+	var scale := _layout_scale()
 	for button_id in ["throttle_up", "throttle_down"]:
 		var throttle_rect: Rect2 = rects[button_id]
 		var throttle_fade := _button_fade(button_id)
@@ -433,20 +454,21 @@ func _draw() -> void:
 		draw_style_box(_button_style(_is_button_held(button_id), fade, 34), rect)
 	_draw_throttle_arrow(rects["throttle_up"], true, _button_fade("throttle_up"))
 	_draw_throttle_arrow(rects["throttle_down"], false, _button_fade("throttle_down"))
-	_draw_centered_text("CHAFF", rects["chaff"], 6.0, _with_alpha(WHITE, _button_fade("chaff")))
-	_draw_centered_text("SWITCH", rects["switch_weapon"], 6.0, _with_alpha(WHITE, _button_fade("switch_weapon")))
-	_draw_centered_text("RELOAD", rects["reload"], 6.0, _with_alpha(WHITE, _button_fade("reload")))
+	_draw_centered_text("CHAFF", rects["chaff"], 6.0 * scale, _with_alpha(WHITE, _button_fade("chaff")))
+	_draw_centered_text("SWITCH", rects["switch_weapon"], 6.0 * scale, _with_alpha(WHITE, _button_fade("switch_weapon")))
+	_draw_centered_text("RELOAD", rects["reload"], 6.0 * scale, _with_alpha(WHITE, _button_fade("reload")))
 	_draw_pause_icon(rects["pause"], _button_fade("pause"))
 	# Large transparent circular FIRE button.
 	var center := _fire_center()
+	var radius := _fire_radius()
 	var fire_pressed := _is_button_held("fire")
 	var fire_fade := _button_fade("fire")
 	var fire_fill := PRESSED_FILL if fire_pressed else IDLE_FILL
 	var fire_border := PRESSED_BORDER if fire_pressed else IDLE_BORDER
-	draw_circle(center, FIRE_RADIUS, Color(fire_fill.r, fire_fill.g, fire_fill.b, fire_fill.a * fire_fade))
-	draw_arc(center, FIRE_RADIUS, 0.0, TAU, 128, Color(fire_border.r, fire_border.g, fire_border.b, fire_border.a * fire_fade), 5.0, true)
-	var fire_rect := Rect2(center - Vector2(FIRE_RADIUS, FIRE_RADIUS), Vector2(FIRE_RADIUS * 2.0, FIRE_RADIUS * 2.0))
-	_draw_centered_text("FIRE", fire_rect, 8.0, _with_alpha(WHITE, fire_fade))
+	draw_circle(center, radius, Color(fire_fill.r, fire_fill.g, fire_fill.b, fire_fill.a * fire_fade))
+	draw_arc(center, radius, 0.0, TAU, 128, Color(fire_border.r, fire_border.g, fire_border.b, fire_border.a * fire_fade), 5.0 * scale, true)
+	var fire_rect := Rect2(center - Vector2(radius, radius), Vector2(radius * 2.0, radius * 2.0))
+	_draw_centered_text("FIRE", fire_rect, 8.0 * scale, _with_alpha(WHITE, fire_fade))
 	# White steering pointers: transparent interior; follow drags; fade on release.
 	for pointer in _pointers:
 		var alpha := clampf(float(pointer.get("alpha", 1.0)), 0.0, 1.0)
@@ -463,27 +485,29 @@ func _with_alpha(color: Color, alpha: float) -> Color:
 func _draw_throttle_arrow(rect: Rect2, up: bool, fade: float) -> void:
 	var color := _with_alpha(WHITE, fade)
 	var center := rect.position + rect.size * 0.5
+	var scale := _layout_scale()
 	if up:
 		draw_colored_polygon(PackedVector2Array([
-			Vector2(center.x, center.y - 40.0),
-			Vector2(center.x - 40.0, center.y - 2.0),
-			Vector2(center.x + 40.0, center.y - 2.0),
+			Vector2(center.x, center.y - 40.0 * scale),
+			Vector2(center.x - 40.0 * scale, center.y - 2.0 * scale),
+			Vector2(center.x + 40.0 * scale, center.y - 2.0 * scale),
 		]), color)
-		draw_rect(Rect2(center.x - 12.0, center.y - 2.0, 24.0, 40.0), color)
+		draw_rect(Rect2(center.x - 12.0 * scale, center.y - 2.0 * scale, 24.0 * scale, 40.0 * scale), color)
 	else:
 		draw_colored_polygon(PackedVector2Array([
-			Vector2(center.x, center.y + 40.0),
-			Vector2(center.x - 40.0, center.y + 2.0),
-			Vector2(center.x + 40.0, center.y + 2.0),
+			Vector2(center.x, center.y + 40.0 * scale),
+			Vector2(center.x - 40.0 * scale, center.y + 2.0 * scale),
+			Vector2(center.x + 40.0 * scale, center.y + 2.0 * scale),
 		]), color)
-		draw_rect(Rect2(center.x - 12.0, center.y - 38.0, 24.0, 40.0), color)
+		draw_rect(Rect2(center.x - 12.0 * scale, center.y - 38.0 * scale, 24.0 * scale, 40.0 * scale), color)
 
 
 func _draw_pause_icon(rect: Rect2, fade: float) -> void:
 	var color := _with_alpha(WHITE, fade)
 	var center := rect.position + rect.size * 0.5
-	draw_rect(Rect2(center.x - 27.0, center.y - 29.0, 18.0, 58.0), color)
-	draw_rect(Rect2(center.x + 9.0, center.y - 29.0, 18.0, 58.0), color)
+	var scale := _layout_scale()
+	draw_rect(Rect2(center.x - 27.0 * scale, center.y - 29.0 * scale, 18.0 * scale, 58.0 * scale), color)
+	draw_rect(Rect2(center.x + 9.0 * scale, center.y - 29.0 * scale, 18.0 * scale, 58.0 * scale), color)
 
 
 func _text_width(text: String, pixel_scale: float) -> float:

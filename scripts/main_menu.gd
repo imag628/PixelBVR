@@ -274,10 +274,17 @@ func _visible_item_indices() -> Array:
 	var result: Array = []
 	for i in range(ITEMS.size()):
 		var item: Dictionary = ITEMS[i]
-		if str(item["id"]) == "debug" and not GameSettings.debug_mode:
+		var item_id := str(item["id"])
+		if _is_android_early_layout() and (item_id == "aircrafts" or item_id == "lan"):
+			continue
+		if item_id == "debug" and not GameSettings.debug_mode:
 			continue
 		result.append(i)
 	return result
+
+
+func _is_android_early_layout() -> bool:
+	return OS.has_feature("android") or OS.get_name() == "Android" or OS.get_cmdline_user_args().has("--android-preview")
 
 
 func _active_indices() -> Array:
@@ -580,6 +587,8 @@ func _gui_input(event: InputEvent) -> void:
 
 func _activate(index: int) -> void:
 	if index < 0 or index >= ITEMS.size() or not bool(ITEMS[index]["enabled"]):
+		return
+	if not _visible_item_indices().has(index):
 		return
 	var item_id := str(ITEMS[index]["id"])
 	if item_id == "exit" and _exit_pending:
