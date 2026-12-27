@@ -1,7 +1,6 @@
 [gd_scene load_steps=41 format=3]
 
 [ext_resource type="Texture2D" path="res://assets/sprites/player_f35.png" id="1_body"]
-[ext_resource type="Texture2D" path="res://assets/sprites/player_f35_exhaust.png" id="2_exhaust"]
 [ext_resource type="Script" path="res://scripts/battle_frame.gd" id="3_frame"]
 [ext_resource type="Script" path="res://scripts/radar.gd" id="4_radar"]
 [ext_resource type="Script" path="res://scripts/minimap.gd" id="5_minimap"]
@@ -108,13 +107,6 @@ script = ExtResource("4_radar")
 [node name="Visual" type="Node2D" parent="BattleView/BattleViewport/World/PlayerFighter"]
 script = ExtResource("8_player_visual")
 
-[node name="ExhaustFlame" type="Sprite2D" parent="BattleView/BattleViewport/World/PlayerFighter/Visual"]
-texture_filter = 1
-position = Vector2(0, 37.5)
-texture = ExtResource("2_exhaust")
-hframes = 5
-frame = 2
-
 [node name="Body" type="Sprite2D" parent="BattleView/BattleViewport/World/PlayerFighter/Visual"]
 texture_filter = 1
 texture = ExtResource("1_body")
@@ -132,13 +124,6 @@ ai_enabled = true
 
 [node name="Visual" type="Node2D" parent="BattleView/BattleViewport/World/EnemyFighter"]
 script = ExtResource("8_player_visual")
-
-[node name="ExhaustFlame" type="Sprite2D" parent="BattleView/BattleViewport/World/EnemyFighter/Visual"]
-texture_filter = 1
-position = Vector2(0, 37.5)
-texture = ExtResource("2_exhaust")
-hframes = 5
-frame = 0
 
 [node name="Body" type="Sprite2D" parent="BattleView/BattleViewport/World/EnemyFighter/Visual"]
 texture_filter = 1

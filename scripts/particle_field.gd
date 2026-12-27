@@ -1,13 +1,14 @@
 extends Node2D
 
-## World-space visual-only exhaust particles. Draws above the static world
+## World-space visual-only trail particles. Draws above the static world
 ## (dust/hatch) and below aircraft/missiles. Particles never move once spawned.
-## Gray = aircraft afterburner; dark red = missile powered phase.
+## Pure white = aircraft trail (starts opaque, fades linearly); dark red =
+## missile powered phase.
 
 @export var particle_size_px: float = 1.0
 @export var aircraft_spawn_radius_px: float = 3.0
-@export var aircraft_life_min_s: float = 0.7
-@export var aircraft_life_max_s: float = 1.2
+@export var aircraft_life_min_s: float = 1.05
+@export var aircraft_life_max_s: float = 1.8
 @export var missile_spawn_radius_px: float = 2.0
 @export var missile_life_min_s: float = 2.0
 @export var missile_life_max_s: float = 2.6
@@ -16,8 +17,8 @@ extends Node2D
 var _particles: Array[Dictionary] = []
 
 
-func spawn_afterburner(center: Vector2) -> void:
-	_spawn(center, GamePalette.GRAY_50, aircraft_spawn_radius_px, aircraft_life_min_s, aircraft_life_max_s)
+func spawn_aircraft_trail(center: Vector2) -> void:
+	_spawn(center, GamePalette.WHITE, aircraft_spawn_radius_px, aircraft_life_min_s, aircraft_life_max_s)
 
 
 func spawn_missile(center: Vector2) -> void:

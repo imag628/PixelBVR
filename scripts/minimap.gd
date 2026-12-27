@@ -35,13 +35,12 @@ const FRIENDLY_MISSILE_STAR := [
 
 
 func _ready() -> void:
-	if AndroidLayout.is_android_layout():
-		size = Vector2(560.0, 560.0)
-		border_width_px *= 2
-		_marker_scale = 1.25
-		triangle_height_px *= _marker_scale
-		triangle_line_width_px *= _marker_scale
-		radar_line_width_px *= _marker_scale
+	size = Vector2(560.0, 560.0)
+	border_width_px *= 2
+	_marker_scale = 1.25
+	triangle_height_px *= _marker_scale
+	triangle_line_width_px *= _marker_scale
+	radar_line_width_px *= _marker_scale
 	_player = get_node_or_null(player_path) as Node2D
 	if _player == null:
 		push_warning("Minimap: player node not found at %s" % str(player_path))

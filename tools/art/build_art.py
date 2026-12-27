@@ -1,15 +1,13 @@
-"""Build PixelBVR's palette-exact player fighter, exhaust frames and missile.
+"""Build PixelBVR's palette-exact player fighter and missile.
 
 Run with a Python that has Pillow:
     python tools/art/build_art.py
 
 Outputs (all paths relative to the project root):
   assets/sprites/player_f35.png            47x47 RGBA, opaque white + transparent
-  assets/sprites/player_f35_exhaust.png    5 frames, 17x32 each, transparent/white
   assets/sprites/missile_boost.png         25x33 RGBA, white body + dark-red boost flame
   assets/sprites/missile_glide.png         25x33 RGBA, same body without flame
   design/player_f35_closeup.png            8x close-up on black
-  design/player_f35_exhaust_stages.png     5 exhaust lengths beside the fighter, 4x
   design/missile_states.png                boost (left) and glide (right), 12x
   design/missile_size_comparison.png       fighter + missile at the same 10x scale
 
@@ -24,9 +22,8 @@ Design notes
   and at most columns 9..37 (29 x 43 px). The sprite is never redrawn at a
   lower resolution: the scene's Camera2D zoom (0.8) is the only thing that
   makes it look small inside the 3200x1800 world.
-* Single-engine exhaust is a separate 5-frame horizontal strip. Frame 0 is
-  empty; 1..4 grow from a small cruise flicker to a long afterburner plume.
-  The future throttle system will only need to select a frame.
+* Aircraft exhaust flame sprites were removed from the design; the aircraft
+  tail is now represented only by throttle-driven white particle trails.
 * There is no background art. The game clears to #000000.
 * Missile: same top-down nose-up convention as the fighter. Canvas 25x33, pivot at
   the body centre; visible body 17 px long with 7 px tail-fin span, a small dark
@@ -42,19 +39,10 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 PLANE_SIZE = 47
 PLANE_CENTER = 23
-EXHAUST_W, EXHAUST_H = 17, 32
-EXHAUST_CX = 8
 MISSILE_W, MISSILE_H = 25, 33
 MISSILE_CX = 12
 WHITE = (255, 255, 255, 255)
 DARK_RED = (139, 0, 0, 255)
-EXHAUST_STAGES = [
-    [],                                      # 0: idle / no visible flame
-    [1, 1, 0, 0],                            # 1: minimum cruise flicker
-    [1, 2, 2, 1, 1, 0, 0],                   # 2: medium power
-    [1, 2, 2, 3, 2, 2, 1, 1, 2, 2, 1, 1, 0, 0],  # 3: afterburner
-    [1, 2, 2, 3, 2, 2, 1, 1, 2, 2, 3, 2, 2, 1, 1, 1, 0, 1, 0, 0],  # 4: max
-]
 def build_fighter():
     """Return a 47x47 RGBA image. White or transparent only, nose up."""
     px = [[0] * PLANE_SIZE for _ in range(PLANE_SIZE)]
@@ -103,24 +91,6 @@ def build_fighter():
     return img
 
 
-def build_exhaust_frame(half_widths):
-    img = Image.new("RGBA", (EXHAUST_W, EXHAUST_H), (0, 0, 0, 0))
-    for y, hw in enumerate(half_widths):
-        if hw <= 0:
-            continue
-        for x in range(EXHAUST_CX - hw, EXHAUST_CX + hw + 1):
-            img.putpixel((x, y), (255, 255, 255, 255))
-    return img
-
-
-def build_exhaust_sheet():
-    frames = [build_exhaust_frame(hws) for hws in EXHAUST_STAGES]
-    sheet = Image.new("RGBA", (EXHAUST_W * len(frames), EXHAUST_H), (0, 0, 0, 0))
-    for i, frame in enumerate(frames):
-        sheet.alpha_composite(frame, (i * EXHAUST_W, 0))
-    return frames, sheet
-
-
 def build_missile_states():
     """Return (boost, glide) 25x33 RGBA missile images, nose up."""
     px = [[0] * MISSILE_W for _ in range(MISSILE_H)]
@@ -158,28 +128,17 @@ def scale_nearest(img, factor):
 
 def main():
     fighter = build_fighter()
-    frames, exhaust_sheet = build_exhaust_sheet()
     missile_boost, missile_glide = build_missile_states()
 
     (ROOT / "assets" / "sprites").mkdir(parents=True, exist_ok=True)
     (ROOT / "design").mkdir(parents=True, exist_ok=True)
     fighter.save(ROOT / "assets" / "sprites" / "player_f35.png")
-    exhaust_sheet.save(ROOT / "assets" / "sprites" / "player_f35_exhaust.png")
     missile_boost.save(ROOT / "assets" / "sprites" / "missile_boost.png")
     missile_glide.save(ROOT / "assets" / "sprites" / "missile_glide.png")
 
     close = Image.new("RGBA", (63, 63), (0, 0, 0, 255))
     close.alpha_composite(fighter, (8, 8))
     scale_nearest(close, 8).convert("RGB").save(ROOT / "design" / "player_f35_closeup.png")
-
-    # Five throttle-like art stages side by side for review, no labels.
-    tile_w, tile_h = PLANE_SIZE, PLANE_SIZE + EXHAUST_H
-    stages = Image.new("RGBA", (tile_w * len(frames), tile_h), (0, 0, 0, 255))
-    for i, frame in enumerate(frames):
-        x0 = i * tile_w
-        stages.alpha_composite(fighter, (x0, 0))
-        stages.alpha_composite(frame, (x0 + PLANE_CENTER - EXHAUST_CX, 45))
-    scale_nearest(stages, 4).convert("RGB").save(ROOT / "design" / "player_f35_exhaust_stages.png")
 
     # Missile states side by side: boost on the left, glide on the right.
     gap = 3
@@ -199,13 +158,10 @@ def main():
     # Invariants: only the four-colour palette (plus transparency in sprites).
     plane_colors = {c for _, c in fighter.getcolors(maxcolors=PLANE_SIZE * PLANE_SIZE + 1)}
     assert plane_colors <= {(0, 0, 0, 0), (255, 255, 255, 255)}, plane_colors
-    for frame in frames:
-        cols = {c for _, c in frame.getcolors(maxcolors=EXHAUST_W * EXHAUST_H + 1)}
-        assert cols <= {(0, 0, 0, 0), (255, 255, 255, 255)}, cols
     for img, name in [(missile_boost, "boost"), (missile_glide, "glide")]:
         cols = {c for _, c in img.getcolors(maxcolors=MISSILE_W * MISSILE_H + 1)}
         assert cols <= {(0, 0, 0, 0), (255, 255, 255, 255), DARK_RED}, (name, cols)
-    print("Art built: fighter + exhaust frames + missile boost/glide states, four-colour palette only.")
+    print("Art built: fighter + missile boost/glide states, four-colour palette only.")
 
 
 if __name__ == "__main__":

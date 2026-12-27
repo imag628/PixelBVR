@@ -48,9 +48,8 @@ const GLYPHS := {
 
 
 func _ready() -> void:
-	if AndroidLayout.is_android_layout():
-		position = Vector2(32.0, 884.0)
-		pixel_scale = 6.0
+	position = Vector2(32.0, 884.0)
+	pixel_scale = 6.0
 	_manager = get_node_or_null(manager_path)
 	if _manager == null:
 		push_warning("EnemyMissileReadout: missing enemy missile manager")

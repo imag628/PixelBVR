@@ -39,7 +39,7 @@ const CLUSTER_GAP := 24.0
 const FIRE_SCREEN_MARGIN := 64.0
 const PAUSE_TOP_MARGIN := 56.0
 const PAUSE_RIGHT_MARGIN := 56.0
-## Touch controls are 1.25x larger on Android than the tuned PC layout.
+## Shared PC / Android touch layout scale (the tuned Android size).
 const ANDROID_LAYOUT_SCALE := 1.25
 ## Pressed controls fade to this opacity; release returns smoothly to 1.0.
 const PRESSED_FADE_TARGET := 0.38
@@ -174,12 +174,8 @@ func _screen_rect() -> Rect2:
 	return get_viewport_rect()
 
 
-func _is_android_layout() -> bool:
-	return AndroidLayout.is_android_layout()
-
-
 func _layout_scale() -> float:
-	return ANDROID_LAYOUT_SCALE if _is_android_layout() else 1.0
+	return ANDROID_LAYOUT_SCALE
 
 
 func _fire_radius() -> float:
@@ -187,7 +183,7 @@ func _fire_radius() -> float:
 
 
 func _pointer_radius() -> float:
-	return POINTER_RADIUS * (1.5 if _is_android_layout() else 1.0)
+	return POINTER_RADIUS * 1.5
 
 
 func _fire_center() -> Vector2:
@@ -213,15 +209,14 @@ func _button_rects() -> Dictionary:
 		"reload": Rect2(function_x, bottom - function_size.y * 3.0 - FUNCTION_GAP * 2.0, function_size.x, function_size.y),
 		"pause": Rect2(rect.end.x - PAUSE_RIGHT_MARGIN - pause_size.x, rect.position.y + PAUSE_TOP_MARGIN, pause_size.x, pause_size.y),
 	}
-	if _is_android_layout():
-		# Android-only extra CHAFF directly above FIRE.
-		var fire := _fire_center()
-		rects["chaff_right"] = Rect2(
-			fire.x - function_size.x * 0.5,
-			fire.y - _fire_radius() - 24.0 - function_size.y,
-			function_size.x,
-			function_size.y
-		)
+	# Extra CHAFF directly above FIRE (shared by PC and Android).
+	var fire := _fire_center()
+	rects["chaff_right"] = Rect2(
+		fire.x - function_size.x * 0.5,
+		fire.y - _fire_radius() - 24.0 - function_size.y,
+		function_size.x,
+		function_size.y
+	)
 	return rects
 
 
@@ -448,7 +443,7 @@ func _button_style(pressed: bool, fade: float, corner_radius: int = 34) -> Style
 	style.bg_color = Color(fill.r, fill.g, fill.b, fill.a * fade)
 	style.border_color = Color(border.r, border.g, border.b, border.a * fade)
 	var scale := _layout_scale()
-	var border_scale := 2.0 if _is_android_layout() else 1.0
+	var border_scale := 2.0
 	style.set_border_width_all(maxi(1, int(round(4.0 * scale * border_scale))))
 	style.set_corner_radius_all(maxi(1, int(round(float(corner_radius) * scale))))
 	return style
@@ -485,7 +480,7 @@ func _draw() -> void:
 	var fire_fill := PRESSED_FILL if fire_pressed else IDLE_FILL
 	var fire_border := PRESSED_BORDER if fire_pressed else IDLE_BORDER
 	draw_circle(center, radius, Color(fire_fill.r, fire_fill.g, fire_fill.b, fire_fill.a * fire_fade))
-	var border_scale := 2.0 if _is_android_layout() else 1.0
+	var border_scale := 2.0
 	draw_arc(center, radius, 0.0, TAU, 128, Color(fire_border.r, fire_border.g, fire_border.b, fire_border.a * fire_fade), 5.0 * scale * border_scale, true)
 	var fire_rect := Rect2(center - Vector2(radius, radius), Vector2(radius * 2.0, radius * 2.0))
 	_draw_centered_text("FIRE", fire_rect, 8.0 * scale, _with_alpha(WHITE, fire_fade))

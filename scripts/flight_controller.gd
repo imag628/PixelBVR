@@ -68,8 +68,10 @@ signal cannon_hit_taken(hit_position: Vector2)
 ## The old linear stall-authority mechanism has been removed.
 @export var deep_stall_speed_kmh: float = 280.0
 
-@export_group("Afterburner trail particles")
+@export_group("Aircraft trail particles")
 @export var particle_field_path: NodePath
+## Trail emission density at 100% throttle (particles/s). Below 100% it
+## scales linearly with throttle; afterburner uses 1.5x this value.
 @export var afterburner_trail_rate: float = 15.0
 
 var steer: float = 0.0
@@ -123,9 +125,8 @@ var _radar_target: Node2D
 var _radar_outside_timer: float = 0.0
 var _radar_last_known_position: Vector2 = Vector2.ZERO
 var _radar_last_known_velocity_kmh: Vector2 = Vector2.ZERO
-@onready var _exhaust_flame: Sprite2D = $Visual/ExhaustFlame
-
 const GRAVITY_MPS2 := 9.80665
+const AFTERBURNER_TRAIL_MULTIPLIER := 1.5
 const DEBUG_LOADOUT_KEYS := [KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6]
 
 
@@ -148,7 +149,6 @@ func _ready() -> void:
 	_deep_stall_shake_time = 0.0
 	if _visual_root != null:
 		_visual_root.rotation = 0.0
-	_update_exhaust_art()
 
 
 func _apply_aircraft_config() -> void:
@@ -192,12 +192,6 @@ func _apply_aircraft_visual(visual: Dictionary) -> void:
 			var texture := load(body_path) as Texture2D
 			if texture != null:
 				body.texture = texture
-	if _exhaust_flame != null:
-		var exhaust_path := str(visual.get("exhaust_sprite", ""))
-		if not exhaust_path.is_empty() and ResourceLoader.exists(exhaust_path):
-			var exhaust_texture := load(exhaust_path) as Texture2D
-			if exhaust_texture != null:
-				_exhaust_flame.texture = exhaust_texture
 
 
 func _physics_process(delta: float) -> void:
@@ -217,8 +211,7 @@ func _physics_process(delta: float) -> void:
 	_update_position(delta)
 	_update_deep_stall(delta)
 	_update_boundary_danger(delta)
-	_update_exhaust_art()
-	_update_afterburner_trail(delta)
+	_update_aircraft_trail(delta)
 	_update_radar_lock(delta)
 
 
@@ -451,31 +444,34 @@ func _update_position(delta: float) -> void:
 	global_position += Vector2.UP.rotated(rotation) * speed_world_px_s * delta
 
 
-func _update_exhaust_art() -> void:
-	# Dry thrust uses the existing 0..2 art stages; full afterburner jumps to
-	# stage 4. Stage 3 stays unused until (if ever) partial AB stages are added.
-	var frame := 0
-	if afterburner:
-		frame = 4
-	elif throttle_percent > 50.0:
-		frame = 2
-	elif throttle_percent > 0.0:
-		frame = 1
-	if _exhaust_flame != null:
-		_exhaust_flame.frame = frame
+func _trail_emission_world_position() -> Vector2:
+	# Emit at the aircraft's own live world position. The former tail anchor
+	# (~18 world px behind the body) coincides with the soft-follow camera's
+	# steady lag, which made new particles look like they came from the screen
+	# centre. This anchor follows the aircraft directly, never the camera.
+	return global_position
 
 
-func _update_afterburner_trail(delta: float) -> void:
-	# Gray trail only while the afterburner is lit; particles are spawned near
-	# the current exhaust flame anchor and then live independently in the world.
-	if _particle_field == null or _exhaust_flame == null or not afterburner:
+func _update_aircraft_trail(delta: float) -> void:
+	# White trail density: config value is emissions/s at 100% throttle.
+	# Below 100% density scales linearly with throttle_percent; afterburner
+	# uses 1.5x the 100% value. Particles then live independently in the world.
+	if _particle_field == null or not alive:
 		_particle_accumulator = 0.0
 		return
-	_particle_accumulator += delta * afterburner_trail_rate
-	var emission_center: Vector2 = _exhaust_flame.global_position
+	var density := 0.0
+	if afterburner:
+		density = afterburner_trail_rate * AFTERBURNER_TRAIL_MULTIPLIER
+	else:
+		density = afterburner_trail_rate * clampf(throttle_percent / 100.0, 0.0, 1.0)
+	if density <= 0.0:
+		_particle_accumulator = 0.0
+		return
+	_particle_accumulator += delta * density
+	var emission_center := _trail_emission_world_position()
 	while _particle_accumulator >= 1.0:
 		_particle_accumulator -= 1.0
-		_particle_field.call("spawn_afterburner", emission_center)
+		_particle_field.call("spawn_aircraft_trail", emission_center)
 
 
 func _clamped_missile_count() -> int:

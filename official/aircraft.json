@@ -7,7 +7,6 @@
       "description": "超级大肥电",
       "visual": {
         "aircraft_sprite": "res://assets/sprites/player_f35.png",
-        "exhaust_sprite": "res://assets/sprites/player_f35_exhaust.png",
         "afterburner_trail_rate": 15
       },
       "flight": {

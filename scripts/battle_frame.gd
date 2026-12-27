@@ -8,8 +8,7 @@ extends Control
 
 
 func _ready() -> void:
-	if AndroidLayout.is_android_layout():
-		border_width_px *= 2
+	border_width_px *= 2
 	resized.connect(queue_redraw)
 	queue_redraw()
 

@@ -7,7 +7,6 @@
       "description": "当前版本玩家使用的单发隐身战斗机原型",
       "visual": {
         "aircraft_sprite": "res://assets/sprites/player_f35.png",
-        "exhaust_sprite": "res://assets/sprites/player_f35_exhaust.png",
         "afterburner_trail_rate": 15.0
       },
       "flight": {

@@ -1,6 +1,6 @@
 extends Node2D
 
-## Aircraft visual (body + exhaust) with a **fixed world-space size**.
+## Aircraft visual (body only) with a **fixed world-space size**.
 ##
 ## The sprite is a symbol for the point-mass aircraft, but its physical size is
 ## now fixed in world pixels rather than compensated for the camera zoom. At the
