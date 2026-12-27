@@ -1,0 +1,432 @@
+extends Node
+
+## Persistent LAN session (autoload). Stage 1: ENet direct-IP host/join,
+## handshake, official-only lobby selections and ready flags. Battle state
+## sync will be layered on top in the next stage.
+
+signal state_changed
+signal lobby_changed
+signal error_occurred(message: String)
+
+const PROTOCOL_VERSION: int = 1
+const DEFAULT_PORT: int = 7777
+const CONNECT_TIMEOUT_SECONDS: float = 8.0
+
+enum Role { NONE, HOST, CLIENT }
+enum Phase { IDLE, HOSTING, CONNECTING, LOBBY }
+
+var role: int = Role.NONE
+var phase: int = Phase.IDLE
+var port: int = DEFAULT_PORT
+var host_ip: String = ""
+var pending_peer_id: int = 0
+var joined_peer_id: int = 0
+var last_error: String = ""
+
+var host_aircraft_id: String = ""
+var host_ready: bool = false
+var client_aircraft_id: String = ""
+var client_ready: bool = false
+
+var _connect_timeout: float = 0.0
+
+
+func _ready() -> void:
+	set_process(true)
+	_connect_multiplayer_signals()
+	_reset_lobby()
+
+
+func _connect_multiplayer_signals() -> void:
+	var api := multiplayer
+	if not api.peer_connected.is_connected(_on_peer_connected):
+		api.peer_connected.connect(_on_peer_connected)
+	if not api.peer_disconnected.is_connected(_on_peer_disconnected):
+		api.peer_disconnected.connect(_on_peer_disconnected)
+	if not api.connected_to_server.is_connected(_on_connected_to_server):
+		api.connected_to_server.connect(_on_connected_to_server)
+	if not api.connection_failed.is_connected(_on_connection_failed):
+		api.connection_failed.connect(_on_connection_failed)
+	if not api.server_disconnected.is_connected(_on_server_disconnected):
+		api.server_disconnected.connect(_on_server_disconnected)
+
+
+func _process(delta: float) -> void:
+	if role == Role.CLIENT and phase == Phase.CONNECTING:
+		_connect_timeout -= delta
+		if _connect_timeout <= 0.0:
+			_fail("CONNECTION TIMED OUT")
+
+
+func _exit_tree() -> void:
+	_close_peer()
+
+
+func is_active() -> bool:
+	return role != Role.NONE and phase != Phase.IDLE
+
+
+func is_host() -> bool:
+	return role == Role.HOST
+
+
+func is_lobby() -> bool:
+	return phase == Phase.LOBBY
+
+
+func get_local_aircraft_id() -> String:
+	if role == Role.HOST:
+		return host_aircraft_id
+	if role == Role.CLIENT:
+		return client_aircraft_id
+	return _default_official_aircraft()
+
+
+func get_local_ready() -> bool:
+	if role == Role.HOST:
+		return host_ready
+	if role == Role.CLIENT:
+		return client_ready
+	return false
+
+
+func can_select_aircraft() -> bool:
+	if role == Role.HOST:
+		return phase == Phase.HOSTING or phase == Phase.LOBBY
+	return role == Role.CLIENT and phase == Phase.LOBBY
+
+
+func can_toggle_ready() -> bool:
+	return phase == Phase.LOBBY
+
+
+func both_ready() -> bool:
+	return phase == Phase.LOBBY and host_ready and client_ready
+
+
+func get_project_version() -> String:
+	return str(ProjectSettings.get_setting("application/config/version", "dev"))
+
+
+func get_official_config_hash() -> String:
+	var aircraft_hash := FileAccess.get_sha256("res://official/aircraft.json")
+	var missiles_hash := FileAccess.get_sha256("res://official/missiles.json")
+	if aircraft_hash.is_empty() or missiles_hash.is_empty():
+		return "missing-official"
+	return (aircraft_hash + "|" + missiles_hash).sha256_text()
+
+
+func get_local_ipv4_addresses() -> Array[String]:
+	var result: Array[String] = []
+	for raw in IP.get_local_addresses():
+		var address := str(raw)
+		if not address.is_valid_ip_address() or address.contains(":"):
+			continue
+		if address.begins_with("127.") or address.begins_with("169.254."):
+			continue
+		if not result.has(address):
+			result.append(address)
+	return result
+
+
+func _default_official_aircraft() -> String:
+	var ids := GameConfig.get_official_aircraft_ids()
+	if not ids.is_empty():
+		return str(ids[0])
+	return GameConfig.DEFAULT_AIRCRAFT_ID
+
+
+func _reset_lobby() -> void:
+	host_aircraft_id = _default_official_aircraft()
+	client_aircraft_id = host_aircraft_id
+	host_ready = false
+	client_ready = false
+	pending_peer_id = 0
+	joined_peer_id = 0
+
+
+func _close_peer() -> void:
+	var peer := multiplayer.multiplayer_peer
+	multiplayer.multiplayer_peer = null
+	if peer != null:
+		peer.close()
+
+
+func host_game(port_number: int = DEFAULT_PORT) -> Error:
+	if port_number < 1 or port_number > 65535:
+		return ERR_INVALID_PARAMETER
+	leave()
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_server(port_number, 1)
+	if err != OK:
+		last_error = "CANNOT HOST ON PORT %d (ERROR %d)" % [port_number, err]
+		state_changed.emit()
+		error_occurred.emit(last_error)
+		return err
+	multiplayer.multiplayer_peer = peer
+	_connect_multiplayer_signals()
+	role = Role.HOST
+	phase = Phase.HOSTING
+	port = port_number
+	host_ip = ""
+	last_error = ""
+	_reset_lobby()
+	_sync_signals()
+	return OK
+
+
+func join_game(address: String, port_number: int = DEFAULT_PORT) -> Error:
+	address = address.strip_edges()
+	if address.is_empty() or port_number < 1 or port_number > 65535:
+		last_error = "ENTER A VALID HOST IP AND PORT"
+		state_changed.emit()
+		error_occurred.emit(last_error)
+		return ERR_INVALID_PARAMETER
+	leave()
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_client(address, port_number)
+	if err != OK:
+		last_error = "CANNOT CONNECT TO %s:%d (ERROR %d)" % [address, port_number, err]
+		state_changed.emit()
+		error_occurred.emit(last_error)
+		return err
+	multiplayer.multiplayer_peer = peer
+	_connect_multiplayer_signals()
+	role = Role.CLIENT
+	phase = Phase.CONNECTING
+	host_ip = address
+	port = port_number
+	last_error = ""
+	_connect_timeout = CONNECT_TIMEOUT_SECONDS
+	_reset_lobby()
+	_sync_signals()
+	return OK
+
+
+func leave() -> void:
+	var had_session := role != Role.NONE or phase != Phase.IDLE
+	var old_peer := multiplayer.multiplayer_peer
+	if old_peer != null:
+		multiplayer.multiplayer_peer = null
+		old_peer.close()
+	role = Role.NONE
+	phase = Phase.IDLE
+	last_error = ""
+	_connect_timeout = 0.0
+	_reset_lobby()
+	if had_session:
+		lobby_changed.emit()
+		state_changed.emit()
+
+
+func _sync_signals() -> void:
+	lobby_changed.emit()
+	state_changed.emit()
+
+
+func _fail(message: String) -> void:
+	leave()
+	last_error = message
+	error_occurred.emit(message)
+	state_changed.emit()
+
+
+func _on_peer_connected(peer_id: int) -> void:
+	if role != Role.HOST:
+		return
+	# Only one client is allowed; existing lobby peer rejects additional ones.
+	if (joined_peer_id != 0 and peer_id != joined_peer_id) or (pending_peer_id != 0 and peer_id != pending_peer_id and joined_peer_id == 0):
+		if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+			(multiplayer.multiplayer_peer as ENetMultiplayerPeer).disconnect_peer(peer_id)
+		return
+	pending_peer_id = peer_id
+	last_error = ""
+	state_changed.emit()
+
+
+func _on_peer_disconnected(peer_id: int) -> void:
+	if role != Role.HOST:
+		return
+	if peer_id == joined_peer_id:
+		joined_peer_id = 0
+		pending_peer_id = 0
+		client_aircraft_id = host_aircraft_id if host_aircraft_id != "" else _default_official_aircraft()
+		client_ready = false
+		phase = Phase.HOSTING
+		last_error = "CLIENT DISCONNECTED"
+		lobby_changed.emit()
+		state_changed.emit()
+	elif peer_id == pending_peer_id:
+		pending_peer_id = 0
+		state_changed.emit()
+
+
+func _on_connected_to_server() -> void:
+	if role != Role.CLIENT:
+		return
+	# ENet transport connected; wait for the welcome RPC with a fresh budget.
+	_connect_timeout = CONNECT_TIMEOUT_SECONDS
+	call_deferred("_send_hello")
+
+
+func _send_hello() -> void:
+	if role != Role.CLIENT or phase != Phase.CONNECTING:
+		return
+	_rpc_hello.rpc_id(1, PROTOCOL_VERSION, get_project_version(), get_official_config_hash())
+	state_changed.emit()
+
+
+func _on_connection_failed() -> void:
+	if role == Role.CLIENT:
+		_fail("CONNECTION FAILED")
+
+
+func _on_server_disconnected() -> void:
+	if role == Role.CLIENT:
+		_fail("HOST DISCONNECTED")
+
+
+func _handshake_error(protocol: int, game_version: String, config_hash: String) -> String:
+	if protocol != PROTOCOL_VERSION:
+		return "PROTOCOL MISMATCH"
+	if config_hash != get_official_config_hash():
+		return "OFFICIAL CONFIG MISMATCH — UPDATE GAME"
+	if game_version != get_project_version():
+		return "VERSION MISMATCH — HOST %s, CLIENT %s" % [get_project_version(), game_version]
+	return ""
+
+
+func _snapshot() -> Dictionary:
+	return {
+		"host_aircraft_id": host_aircraft_id,
+		"host_ready": host_ready,
+		"client_aircraft_id": client_aircraft_id,
+		"client_ready": client_ready,
+		"client_joined": joined_peer_id != 0 or phase == Phase.LOBBY,
+	}
+
+
+func _apply_snapshot(data: Dictionary) -> void:
+	host_aircraft_id = str(data.get("host_aircraft_id", host_aircraft_id))
+	client_aircraft_id = str(data.get("client_aircraft_id", client_aircraft_id))
+	host_ready = bool(data.get("host_ready", false))
+	client_ready = bool(data.get("client_ready", false))
+
+
+func _broadcast_lobby() -> void:
+	lobby_changed.emit()
+	state_changed.emit()
+	if role == Role.HOST and phase == Phase.LOBBY and joined_peer_id != 0:
+		_rpc_lobby_state.rpc_id(joined_peer_id, _snapshot())
+
+
+func request_local_aircraft(aircraft_id: String) -> bool:
+	if not can_select_aircraft():
+		return false
+	if not GameConfig.get_official_aircraft_ids().has(aircraft_id):
+		return false
+	if role == Role.HOST:
+		if aircraft_id == host_aircraft_id:
+			return true
+		host_aircraft_id = aircraft_id
+		host_ready = false
+		_broadcast_lobby()
+		return true
+	if role == Role.CLIENT:
+		if phase != Phase.LOBBY:
+			return false
+		client_aircraft_id = aircraft_id
+		client_ready = false
+		lobby_changed.emit()
+		_rpc_client_update.rpc_id(1, client_aircraft_id, client_ready)
+		state_changed.emit()
+		return true
+	return false
+
+
+func request_local_ready(value: bool) -> void:
+	if not can_toggle_ready():
+		return
+	if role == Role.HOST:
+		if host_ready == value:
+			return
+		host_ready = value
+		_broadcast_lobby()
+	elif role == Role.CLIENT:
+		client_ready = value
+		lobby_changed.emit()
+		_rpc_client_update.rpc_id(1, client_aircraft_id, client_ready)
+		state_changed.emit()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_hello(protocol: int, game_version: String, config_hash: String) -> void:
+	if role != Role.HOST:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if joined_peer_id != 0 and sender != joined_peer_id:
+		_rpc_reject.rpc_id(sender, "LOBBY IS FULL")
+		return
+	var reason := _handshake_error(protocol, game_version, config_hash)
+	if not reason.is_empty():
+		_rpc_reject.rpc_id(sender, reason)
+		return
+	joined_peer_id = sender
+	pending_peer_id = sender
+	client_aircraft_id = _default_official_aircraft()
+	client_ready = false
+	phase = Phase.LOBBY
+	last_error = ""
+	_rpc_welcome.rpc_id(sender, _snapshot())
+	_broadcast_lobby()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_welcome(snapshot: Dictionary) -> void:
+	if role != Role.CLIENT:
+		return
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	_apply_snapshot(snapshot)
+	joined_peer_id = 1
+	pending_peer_id = 1
+	phase = Phase.LOBBY
+	last_error = ""
+	_broadcast_lobby()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_reject(reason: String) -> void:
+	if role != Role.CLIENT:
+		return
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	_fail(reason)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_client_update(aircraft_id: String, ready: bool) -> void:
+	if role != Role.HOST or phase != Phase.LOBBY:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0 or sender != joined_peer_id:
+		return
+	if not GameConfig.get_official_aircraft_ids().has(aircraft_id):
+		return
+	if aircraft_id != client_aircraft_id:
+		client_aircraft_id = aircraft_id
+		client_ready = false
+	else:
+		client_ready = ready
+	_broadcast_lobby()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_lobby_state(snapshot: Dictionary) -> void:
+	if role != Role.CLIENT:
+		return
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	_apply_snapshot(snapshot)
+	lobby_changed.emit()
+	state_changed.emit()

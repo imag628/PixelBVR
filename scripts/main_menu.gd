@@ -2,7 +2,7 @@ extends Control
 
 ## PixelBVR main menu — first structural version.
 ## Top-left: title + small version. Left: vertical button list.
-## Available now: solo, exit. lan, aircrafts, settings are visible but disabled.
+## Solo, LAN 1v1, Aircrafts, Debug, Settings and Exit are available.
 
 const TITLE := "PIXELBVR"
 const BATTLE_SCENE := "res://scenes/main.tscn"
@@ -30,14 +30,14 @@ const DUST_DRIFT_SPEED_MAX_PX_S := 22.0
 const ITEMS := [
 	{"id": "quickstart", "label": "QUICKSTART", "enabled": true},
 	{"id": "solo", "label": "SOLO", "enabled": true},
-	{"id": "lan", "label": "LAN", "enabled": false},
+	{"id": "lan", "label": "LAN", "enabled": true},
 	{"id": "aircrafts", "label": "AIRCRAFTS", "enabled": true},
 	{"id": "debug", "label": "DEBUG", "enabled": true},
 	{"id": "settings", "label": "SETTINGS", "enabled": true},
 	{"id": "exit", "label": "EXIT", "enabled": true},
 ]
 const DIFFICULTIES := ["ARCADE", "REALISTIC", "FULLSIM", "EXPOWER"]
-enum Page { MAIN, SOLO, SETTINGS, KEYS, DEBUG, AIRCRAFTS, CONFIG, SOLO_AIRCRAFT }
+enum Page { MAIN, SOLO, SETTINGS, KEYS, DEBUG, AIRCRAFTS, CONFIG, SOLO_AIRCRAFT, LAN }
 
 const SOLO_LEFT_X := 485.0
 const SOLO_SUB_X := 535.0
@@ -49,6 +49,14 @@ const SOLO_DIFF_ARROW_X := 1370.0
 const SOLO_DIFF_LABEL_X := 1435.0
 const SOLO_DIFF_START_Y := 900.0
 const SOLO_DIFF_ROW_HEIGHT := 70.0
+const LAN_HOST_BTN := Rect2(485.0, 520.0, 760.0, 104.0)
+const LAN_IP_EDIT_RECT := Rect2(485.0, 765.0, 500.0, 78.0)
+const LAN_PORT_EDIT_RECT := Rect2(1010.0, 765.0, 235.0, 78.0)
+const LAN_JOIN_BTN := Rect2(485.0, 880.0, 760.0, 104.0)
+const LAN_BACK_BTN := Rect2(440.0, 1110.0, 300.0, 70.0)
+const LAN_COL_LEFT_X := 485.0
+const LAN_COL_RIGHT_X := 1350.0
+const LAN_COL_W := 700.0
 
 const SETTINGS_LABEL_X := 485.0
 const SETTINGS_ARROW_X := 415.0
@@ -153,6 +161,11 @@ var _selected: int = 0
 var _page: int = Page.MAIN
 var _difficulty_index: int = 1
 var _solo_hover: String = ""
+var _lan_hover: String = ""
+var _lan_status: String = ""
+var _lan_ip_edit: LineEdit
+var _lan_port_edit: LineEdit
+var _lan_ipv4_cache: Array[String] = []
 var _solo_pick_side: int = 0
 var _solo_pick_focus_list: int = 0
 var _solo_pick_selected: Array[int] = [0, 0]
@@ -237,6 +250,9 @@ func _ready() -> void:
 	var speed := _dust_rng.randf_range(DUST_DRIFT_SPEED_MIN_PX_S, DUST_DRIFT_SPEED_MAX_PX_S)
 	_dust_velocity = Vector2(cos(angle), sin(angle)) * speed
 	_create_config_line_edit()
+	_create_lan_line_edits()
+	LanNetwork.state_changed.connect(_on_lan_state_changed)
+	LanNetwork.lobby_changed.connect(_on_lan_state_changed)
 
 
 func _process(delta: float) -> void:
@@ -425,6 +441,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_config_activate_selected()
 			get_viewport().set_input_as_handled()
 			return
+		if _page == Page.LAN:
+			if key == KEY_ESCAPE or key == KEY_BACKSPACE:
+				_lan_escape()
+			get_viewport().set_input_as_handled()
+			return
 		if _page == Page.SOLO_AIRCRAFT:
 			if key == KEY_ESCAPE or key == KEY_BACKSPACE:
 				_close_solo_aircraft_picker()
@@ -473,6 +494,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if _page == Page.CONFIG:
 		_gui_input_config(event)
+		return
+	if _page == Page.LAN:
+		_gui_input_lan(event)
 		return
 	if _page == Page.SOLO_AIRCRAFT:
 		_gui_input_solo_aircraft(event)
@@ -566,6 +590,8 @@ func _activate(index: int) -> void:
 			_start_quickstart()
 		"solo":
 			_enter_solo()
+		"lan":
+			_enter_lan_page()
 		"settings":
 			_enter_settings()
 		"debug":
@@ -604,6 +630,7 @@ func _return_to_main() -> void:
 	_aircrafts_dragging_list = -1
 	_aircrafts_back_hover = false
 	_hide_config_editor()
+	_sync_lan_edit_visibility()
 	queue_redraw()
 
 
@@ -1027,6 +1054,72 @@ func _hide_config_editor() -> void:
 		_config_line_edit.release_focus()
 	_config_editing_index = -1
 	_config_dragging = false
+
+
+func _make_lan_line_edit(edit_name: String, initial: String, max_length: int, rect: Rect2) -> LineEdit:
+	var edit := LineEdit.new()
+	edit.name = edit_name
+	edit.visible = false
+	edit.text = initial
+	edit.max_length = max_length
+	edit.position = rect.position
+	edit.size = rect.size
+	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	edit.select_all_on_focus = true
+	edit.mouse_filter = Control.MOUSE_FILTER_STOP
+	edit.add_theme_font_override("font", UiFont.font())
+	edit.add_theme_font_size_override("font_size", UiFont.pixel_size(4.0))
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.035, 0.045, 0.06, 1.0)
+	style.border_color = Color(0.45, 0.48, 0.54, 1.0)
+	style.set_border_width_all(2)
+	style.set_content_margin(SIDE_LEFT, 14.0)
+	style.set_content_margin(SIDE_RIGHT, 14.0)
+	style.set_content_margin(SIDE_TOP, 0.0)
+	style.set_content_margin(SIDE_BOTTOM, 0.0)
+	var focus_style := style.duplicate()
+	focus_style.border_color = white
+	focus_style.set_border_width_all(3)
+	edit.add_theme_stylebox_override("normal", style)
+	edit.add_theme_stylebox_override("focus", focus_style)
+	edit.add_theme_stylebox_override("read_only", style)
+	edit.add_theme_color_override("font_color", white)
+	edit.add_theme_color_override("font_selected_color", white)
+	edit.add_theme_color_override("font_placeholder_color", Color(0.45, 0.48, 0.54, 1.0))
+	edit.add_theme_color_override("caret_color", white)
+	edit.add_theme_color_override("selection_color", Color(0.25, 0.30, 0.38, 1.0))
+	return edit
+
+
+func _create_lan_line_edits() -> void:
+	_lan_ip_edit = _make_lan_line_edit("LanHostIpEdit", "127.0.0.1", 64, LAN_IP_EDIT_RECT)
+	_lan_ip_edit.placeholder_text = "127.0.0.1"
+	_lan_ip_edit.text_submitted.connect(_on_lan_line_submitted.bind(0))
+	add_child(_lan_ip_edit)
+	_lan_port_edit = _make_lan_line_edit("LanPortEdit", str(LanNetwork.DEFAULT_PORT), 5, LAN_PORT_EDIT_RECT)
+	_lan_port_edit.placeholder_text = "7777"
+	_lan_port_edit.text_submitted.connect(_on_lan_line_submitted.bind(1))
+	add_child(_lan_port_edit)
+
+
+func _sync_lan_edit_visibility() -> void:
+	var show_setup := _page == Page.LAN and LanNetwork.phase == LanNetwork.Phase.IDLE
+	if _lan_ip_edit != null:
+		_lan_ip_edit.visible = show_setup
+		if not show_setup:
+			_lan_ip_edit.release_focus()
+	if _lan_port_edit != null:
+		_lan_port_edit.visible = show_setup
+		if not show_setup:
+			_lan_port_edit.release_focus()
+
+
+func _on_lan_state_changed() -> void:
+	if _lan_ipv4_cache.is_empty():
+		_lan_ipv4_cache = LanNetwork.get_local_ipv4_addresses()
+	_sync_lan_edit_visibility()
+	queue_redraw()
 
 
 func _enter_config_page(list: int, item_id: String, source_official: bool = false) -> void:
@@ -1723,18 +1816,24 @@ func _solo_effective_selection_list(side: int) -> int:
 
 
 func _picker_current_id() -> String:
+	if _solo_pick_context == 2:
+		return LanNetwork.get_local_aircraft_id()
 	if _solo_pick_context == 1:
 		return _debug_left_aircraft_id if _solo_pick_side == 0 else _debug_right_aircraft_id
 	return _solo_current_id(_solo_pick_side)
 
 
 func _picker_current_official_flag() -> bool:
+	if _solo_pick_context == 2:
+		return true
 	if _solo_pick_context == 1:
 		return _debug_left_aircraft_official if _solo_pick_side == 0 else _debug_right_aircraft_official
 	return _solo_current_official_flag(_solo_pick_side)
 
 
 func _picker_effective_selection_list() -> int:
+	if _solo_pick_context == 2:
+		return 0
 	var id := _picker_current_id()
 	if _picker_current_official_flag() and not GameConfig.get_official_aircraft(id).is_empty():
 		return 0
@@ -1745,6 +1844,8 @@ func _picker_effective_selection_list() -> int:
 
 
 func _solo_pick_ids(list: int) -> Array:
+	if _solo_pick_context == 2 and list == 1:
+		return []
 	if list == 0:
 		return GameConfig.get_official_aircraft_ids()
 	var ids: Array = []
@@ -1823,7 +1924,7 @@ func _solo_pick_ensure_visible(list: int, index: int) -> void:
 
 
 func _open_solo_aircraft_picker(side: int, context: int = 0) -> void:
-	_solo_pick_context = clampi(context, 0, 1)
+	_solo_pick_context = clampi(context, 0, 2)
 	_solo_pick_side = clampi(side, 0, 1)
 	_solo_pick_hover_list = -1
 	_solo_pick_hover_index = -1
@@ -1844,6 +1945,7 @@ func _open_solo_aircraft_picker(side: int, context: int = 0) -> void:
 	if _solo_pick_item_count(_solo_pick_focus_list) <= 0:
 		_solo_pick_focus_list = 1 - current_list
 	_page = Page.SOLO_AIRCRAFT
+	_sync_lan_edit_visibility()
 	queue_redraw()
 
 
@@ -1851,13 +1953,17 @@ func _close_solo_aircraft_picker() -> void:
 	_solo_pick_hover_list = -1
 	_solo_pick_hover_index = -1
 	_solo_pick_back_hover = false
-	if _solo_pick_context == 1:
+	if _solo_pick_context == 2:
+		_page = Page.LAN
+		_lan_hover = ""
+	elif _solo_pick_context == 1:
 		_page = Page.DEBUG
 		_debug_focus = 1 if _solo_pick_side == 0 else 3
 	else:
 		_page = Page.SOLO
 		_solo_hover = ""
 	_solo_pick_context = 0
+	_sync_lan_edit_visibility()
 	queue_redraw()
 
 
@@ -1902,7 +2008,12 @@ func _choose_solo_aircraft(list: int, index: int) -> void:
 	if index < 0 or index >= ids.size():
 		return
 	var id := str(ids[index])
-	if _solo_pick_context == 1:
+	if _solo_pick_context == 2:
+		LanNetwork.request_local_aircraft(id)
+		_page = Page.LAN
+		_lan_hover = ""
+		_lan_status = ""
+	elif _solo_pick_context == 1:
 		if _solo_pick_side == 0:
 			_debug_left_aircraft_id = id
 			_debug_left_aircraft_official = list == 0
@@ -1924,6 +2035,7 @@ func _choose_solo_aircraft(list: int, index: int) -> void:
 	_solo_pick_context = 0
 	_solo_pick_hover_list = -1
 	_solo_pick_hover_index = -1
+	_sync_lan_edit_visibility()
 	queue_redraw()
 
 
@@ -1987,6 +2099,8 @@ func _draw() -> void:
 		_draw_text("DEBUG MODE ON", Vector2(VERSION_ORIGIN.x, VERSION_ORIGIN.y + 34.0), 3.0, Color(1.0, 0.72, 0.35, 1.0))
 	if _page == Page.SOLO:
 		_draw_solo_page()
+	elif _page == Page.LAN:
+		_draw_lan_page()
 	elif _page == Page.SOLO_AIRCRAFT:
 		_draw_solo_aircraft_page()
 	elif _page == Page.SETTINGS:
@@ -2141,16 +2255,19 @@ func _draw_solo_aircraft_page() -> void:
 	var white := Color(0.94, 0.94, 0.94, 1.0)
 	var light := Color(0.72, 0.75, 0.80, 1.0)
 	var dim := Color(0.50, 0.53, 0.58, 1.0)
-	var side_name := ("PLAYER" if _solo_pick_side == 0 else "AI") if _solo_pick_context == 0 else ("LEFT AI" if _solo_pick_side == 0 else "RIGHT AI")
+	var side_name := "LAN" if _solo_pick_context == 2 else (("PLAYER" if _solo_pick_side == 0 else "AI") if _solo_pick_context == 0 else ("LEFT AI" if _solo_pick_side == 0 else "RIGHT AI"))
 	_draw_text("SELECT %s AIRCRAFT" % side_name, Vector2(80.0, 312.0), 5.0, white)
-	_draw_config_text_right("CLICK AIRCRAFT TO SELECT   ·   ESC TO CANCEL", 2480.0, 330.0, 3.0, dim)
+	_draw_config_text_right("CLICK AIRCRAFT TO SELECT   ·   OFFICIAL ONLY   ·   ESC TO CANCEL" if _solo_pick_context == 2 else "CLICK AIRCRAFT TO SELECT   ·   ESC TO CANCEL", 2480.0, 330.0, 3.0, dim)
 	draw_line(Vector2(1280.0, 390.0), Vector2(1280.0, 1240.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
 	for list in range(2):
 		var view := _solo_pick_view_rect(list)
 		_draw_text("OFFICIAL AIRCRAFT" if list == 0 else "CUSTOM AIRCRAFT", Vector2(view.position.x, AIRCRAFTS_HEADER_Y), 6.0, white if list == _solo_pick_focus_list else light)
 		var count := _solo_pick_item_count(list)
 		if count == 0:
-			_draw_text("NO ENTRIES", Vector2(view.position.x + AIRCRAFTS_NAME_PAD_X, view.position.y + 44.0), 4.0, dim)
+			if _solo_pick_context == 2 and list == 1:
+				_draw_text("NOT AVAILABLE IN LAN", Vector2(view.position.x + AIRCRAFTS_NAME_PAD_X, view.position.y + 44.0), 3.5, dim)
+			else:
+				_draw_text("NO ENTRIES", Vector2(view.position.x + AIRCRAFTS_NAME_PAD_X, view.position.y + 44.0), 4.0, dim)
 		for index in range(count):
 			var rect := _solo_pick_item_rect(list, index)
 			if rect.end.y <= view.position.y:
@@ -2575,3 +2692,323 @@ func _draw_dust_field() -> void:
 
 func _draw_text(text: String, origin: Vector2, pixel_scale: float, color: Color) -> void:
 	UiFont.draw_top_left(self, text, origin, pixel_scale, color)
+
+
+# ============================================================================
+# LAN page: direct-IP host/join setup, lobby, official aircraft selection/ready
+# ============================================================================
+
+func _enter_lan_page() -> void:
+	_page = Page.LAN
+	_lan_hover = ""
+	_lan_status = ""
+	_lan_ipv4_cache = LanNetwork.get_local_ipv4_addresses()
+	_sync_lan_edit_visibility()
+	queue_redraw()
+
+
+func _lan_escape() -> void:
+	if LanNetwork.phase != LanNetwork.Phase.IDLE:
+		_lan_leave_session()
+	else:
+		_lan_status = ""
+		_return_to_main()
+
+
+func _lan_leave_session() -> void:
+	LanNetwork.leave()
+	_lan_status = ""
+	_lan_hover = ""
+	_sync_lan_edit_visibility()
+	queue_redraw()
+
+
+func _lan_parse_port() -> int:
+	var raw := _lan_port_edit.text.strip_edges() if _lan_port_edit != null else ""
+	if raw.is_empty():
+		return LanNetwork.DEFAULT_PORT
+	if not raw.is_valid_int():
+		return -1
+	var port_value := int(raw)
+	if port_value < 1 or port_value > 65535:
+		return -1
+	return port_value
+
+
+func _lan_handle_host() -> void:
+	var port_value := _lan_parse_port()
+	if port_value < 0:
+		_lan_status = "ENTER A PORT BETWEEN 1 AND 65535"
+		queue_redraw()
+		return
+	_lan_status = ""
+	var err := LanNetwork.host_game(port_value)
+	if err != OK and LanNetwork.last_error.is_empty():
+		_lan_status = "CANNOT START HOST"
+	_sync_lan_edit_visibility()
+	queue_redraw()
+
+
+func _lan_handle_join() -> void:
+	var address := _lan_ip_edit.text.strip_edges() if _lan_ip_edit != null else ""
+	if address.is_empty():
+		_lan_status = "ENTER THE HOST IP"
+		queue_redraw()
+		return
+	var port_value := _lan_parse_port()
+	if port_value < 0:
+		_lan_status = "ENTER A PORT BETWEEN 1 AND 65535"
+		queue_redraw()
+		return
+	_lan_status = ""
+	var err := LanNetwork.join_game(address, port_value)
+	if err != OK and LanNetwork.last_error.is_empty():
+		_lan_status = "CANNOT JOIN HOST"
+	_sync_lan_edit_visibility()
+	queue_redraw()
+
+
+func _on_lan_line_submitted(_text: String, index: int) -> void:
+	if LanNetwork.phase != LanNetwork.Phase.IDLE:
+		return
+	if index == 0:
+		_lan_handle_join()
+
+
+func _lan_message() -> String:
+	if not _lan_status.is_empty():
+		return _lan_status
+	if not LanNetwork.last_error.is_empty():
+		return LanNetwork.last_error
+	if LanNetwork.phase == LanNetwork.Phase.HOSTING:
+		if LanNetwork.pending_peer_id != 0:
+			return "CLIENT CONNECTING — HANDSHAKE..."
+		return "HOSTING ON PORT %d — WAITING FOR CLIENT" % LanNetwork.port
+	if LanNetwork.phase == LanNetwork.Phase.CONNECTING:
+		return "CONNECTING TO %s:%d..." % [LanNetwork.host_ip, LanNetwork.port]
+	if LanNetwork.phase == LanNetwork.Phase.LOBBY:
+		return "CONNECTED — OFFICIAL CONFIG VERIFIED"
+	return ""
+
+
+func _lan_is_error_message() -> bool:
+	return not _lan_status.is_empty() or (not LanNetwork.last_error.is_empty() and LanNetwork.phase == LanNetwork.Phase.IDLE)
+
+
+func _lan_aircraft_name_for(id: String) -> String:
+	var aircraft := GameConfig.get_official_aircraft(id)
+	var display := str(aircraft.get("display_name", "")).strip_edges()
+	return display if not display.is_empty() else id if not id.is_empty() else "NONE"
+
+
+func _lan_local_col_x() -> float:
+	return LAN_COL_LEFT_X if LanNetwork.role == LanNetwork.Role.HOST else LAN_COL_RIGHT_X
+
+
+func _lan_remote_col_x() -> float:
+	return LAN_COL_RIGHT_X if LanNetwork.role == LanNetwork.Role.HOST else LAN_COL_LEFT_X
+
+
+func _lan_local_aircraft_rect() -> Rect2:
+	return Rect2(_lan_local_col_x(), 740.0, LAN_COL_W, 88.0)
+
+
+func _lan_local_ready_rect() -> Rect2:
+	return Rect2(_lan_local_col_x(), 885.0, 320.0, 84.0)
+
+
+func _gui_input_lan(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var hover := ""
+		if LanNetwork.phase == LanNetwork.Phase.IDLE:
+			if LAN_HOST_BTN.has_point(event.position):
+				hover = "host"
+			elif LAN_JOIN_BTN.has_point(event.position):
+				hover = "join"
+			elif LAN_BACK_BTN.has_point(event.position):
+				hover = "back"
+		else:
+			if LAN_BACK_BTN.has_point(event.position):
+				hover = "leave"
+			elif LanNetwork.can_select_aircraft() and _lan_local_aircraft_rect().has_point(event.position):
+				hover = "aircraft"
+			elif LanNetwork.can_toggle_ready() and _lan_local_ready_rect().has_point(event.position):
+				hover = "ready"
+		if hover != _lan_hover:
+			_lan_hover = hover
+			queue_redraw()
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if LanNetwork.phase == LanNetwork.Phase.IDLE:
+			if LAN_HOST_BTN.has_point(event.position):
+				_play_menu_click()
+				_lan_handle_host()
+				get_viewport().set_input_as_handled()
+			elif LAN_JOIN_BTN.has_point(event.position):
+				_play_menu_click()
+				_lan_handle_join()
+				get_viewport().set_input_as_handled()
+			elif LAN_BACK_BTN.has_point(event.position):
+				_play_menu_click()
+				_lan_status = ""
+				_return_to_main()
+				get_viewport().set_input_as_handled()
+			return
+		if LAN_BACK_BTN.has_point(event.position):
+			_play_menu_click()
+			_lan_leave_session()
+			get_viewport().set_input_as_handled()
+			return
+		if LanNetwork.can_select_aircraft() and _lan_local_aircraft_rect().has_point(event.position):
+			_play_menu_click()
+			_lan_hover = ""
+			_open_solo_aircraft_picker(0, 2)
+			get_viewport().set_input_as_handled()
+			return
+		if LanNetwork.can_toggle_ready() and _lan_local_ready_rect().has_point(event.position):
+			_play_menu_click()
+			_lan_status = ""
+			LanNetwork.request_local_ready(not LanNetwork.get_local_ready())
+			_lan_hover = ""
+			queue_redraw()
+			get_viewport().set_input_as_handled()
+
+
+func _draw_lan_button(rect: Rect2, label: String, hint: String, hovered: bool, white: Color, light: Color, dim: Color) -> void:
+	if hovered:
+		draw_rect(rect, Color(0.10, 0.12, 0.15, 1.0), true)
+	draw_rect(rect, white if hovered else Color(0.45, 0.48, 0.54, 1.0), false, 3.0)
+	var label_scale := 6.0
+	UiFont.draw_top_left(self, label, Vector2(rect.position.x + 32.0, rect.position.y + (rect.size.y - UiFont.pixel_height(label_scale)) * 0.5), label_scale, white)
+	if not hint.is_empty():
+		var hint_scale := 3.0
+		var hint_x := rect.end.x - 28.0 - UiFont.text_width(hint, hint_scale)
+		UiFont.draw_top_left(self, hint, Vector2(hint_x, rect.position.y + (rect.size.y - UiFont.pixel_height(hint_scale)) * 0.5), hint_scale, light if hovered else dim)
+
+
+func _draw_lan_aircraft_card(rect: Rect2, display_name: String, interactive: bool, hovered: bool, white: Color, light: Color, dim: Color) -> void:
+	if interactive and hovered:
+		draw_rect(rect, Color(0.10, 0.12, 0.15, 1.0), true)
+	var border := white if (interactive and hovered) else (Color(0.45, 0.48, 0.54, 1.0) if interactive else Color(0.30, 0.33, 0.38, 1.0))
+	draw_rect(rect, border, false, 3.0 if interactive else 2.0)
+	var pixel_scale := 6.0
+	var reserve := 160.0 if interactive else 0.0
+	while pixel_scale > 3.0 and UiFont.text_width(display_name, pixel_scale) > rect.size.x - 44.0 - reserve:
+		pixel_scale -= 0.2
+	UiFont.draw_top_left(self, display_name, Vector2(rect.position.x + 24.0, rect.position.y + (rect.size.y - UiFont.pixel_height(pixel_scale)) * 0.5), pixel_scale, white if interactive else light)
+	if interactive:
+		var hint := "SELECT"
+		var hint_scale := 2.5
+		var hint_x := rect.end.x - 22.0 - UiFont.text_width(hint, hint_scale)
+		UiFont.draw_top_left(self, hint, Vector2(hint_x, rect.position.y + (rect.size.y - UiFont.pixel_height(hint_scale)) * 0.5), hint_scale, light if hovered else dim)
+
+
+func _draw_lan_back_label(label: String, hovered: bool, white: Color, light: Color) -> void:
+	if hovered:
+		_draw_text(">", Vector2(465.0, 1126.0), 6.0, white)
+	_draw_text(label, Vector2(535.0, 1126.0), 6.0, white if hovered else light)
+
+
+func _draw_lan_setup(white: Color, light: Color, dim: Color, heading: Color) -> void:
+	_draw_text("LAN", Vector2(485.0, 410.0), 8.0, white)
+	draw_line(Vector2(1280.0, 390.0), Vector2(1280.0, 1240.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
+	_draw_lan_button(LAN_HOST_BTN, "HOST A LOBBY", "SHARE IP + PORT", _lan_hover == "host", white, light, dim)
+	_draw_text("JOIN A HOST", Vector2(485.0, 686.0), 5.0, white)
+	_draw_text("HOST IP", Vector2(485.0, 730.0), 3.0, heading)
+	_draw_text("PORT", Vector2(1010.0, 730.0), 3.0, heading)
+	_draw_lan_button(LAN_JOIN_BTN, "JOIN LOBBY", "ENTER HOST IP + PORT", _lan_hover == "join", white, light, dim)
+	var message := _lan_message()
+	if not message.is_empty():
+		_draw_text(message, Vector2(485.0, 1016.0), 3.5, Color(1.0, 0.45, 0.45, 1.0) if _lan_is_error_message() else light)
+	else:
+		_draw_text("DIRECT IP · UDP / ENET · DEFAULT PORT %d" % LanNetwork.DEFAULT_PORT, Vector2(485.0, 1016.0), 3.0, dim)
+	_draw_lan_back_label("BACK", _lan_hover == "back", white, light)
+	# Right information panel.
+	_draw_text("LAN 1V1", Vector2(1350.0, 500.0), 6.0, white)
+	var info := [
+		"HUMAN VS HUMAN",
+		"DIRECT IP · HOST-AUTHORITATIVE",
+		"OFFICIAL CONFIG ONLY",
+		"SAME VERSION + OFFICIAL DATA",
+		"REQUIRED ON BOTH SIDES",
+	]
+	for i in range(info.size()):
+		_draw_text(info[i], Vector2(1350.0, 592.0 + i * 56.0), 4.0, light if i > 0 else white)
+	_draw_text("YOUR IPv4", Vector2(1350.0, 900.0), 4.0, heading)
+	var addresses := _lan_ipv4_cache
+	if addresses.is_empty():
+		_draw_text("NO LAN IPv4 FOUND — SAME PC USE 127.0.0.1", Vector2(1350.0, 958.0), 3.0, dim)
+	else:
+		for i in range(mini(addresses.size(), 3)):
+			_draw_text(addresses[i], Vector2(1350.0, 958.0 + i * 48.0), 4.0, light)
+	_draw_text("HOST: SHARE THE ADDRESS ABOVE", Vector2(1350.0, 1146.0), 3.0, dim)
+	_draw_text("JOIN: ENTER THE HOST ADDRESS", Vector2(1350.0, 1192.0), 3.0, dim)
+
+
+func _draw_lan_session(white: Color, light: Color, dim: Color, heading: Color) -> void:
+	var phase := LanNetwork.phase
+	var is_host := LanNetwork.role == LanNetwork.Role.HOST
+	_draw_text("LAN LOBBY" if phase == LanNetwork.Phase.LOBBY else "LAN SESSION", Vector2(485.0, 410.0), 8.0, white)
+	draw_line(Vector2(1280.0, 390.0), Vector2(1280.0, 1240.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
+	var message := _lan_message()
+	if not message.is_empty():
+		_draw_text(message, Vector2(485.0, 492.0), 3.5, Color(1.0, 0.45, 0.45, 1.0) if _lan_is_error_message() else light)
+	if is_host:
+		var addresses := _lan_ipv4_cache
+		var ip_text := " / ".join(addresses) if not addresses.is_empty() else "127.0.0.1 (SAME PC ONLY)"
+		_draw_text("YOUR IPv4: %s   ·   PORT %d" % [ip_text, LanNetwork.port], Vector2(1350.0, 410.0), 3.0, heading)
+	else:
+		_draw_text("HOST %s:%d" % [LanNetwork.host_ip, LanNetwork.port], Vector2(1350.0, 410.0), 3.0, heading)
+	if phase == LanNetwork.Phase.CONNECTING:
+		_draw_text("WAITING FOR HOST RESPONSE...", Vector2(485.0, 610.0), 4.0, dim)
+	elif phase == LanNetwork.Phase.HOSTING or phase == LanNetwork.Phase.LOBBY:
+		if phase == LanNetwork.Phase.LOBBY:
+			for host_side in range(2):
+				var is_host_side := host_side == 0
+				var col_x := LAN_COL_LEFT_X if is_host_side else LAN_COL_RIGHT_X
+				var local_side := is_host == is_host_side
+				_draw_text(("HOST (YOU)" if local_side else "HOST") if is_host_side else ("CLIENT (YOU)" if local_side else "CLIENT"), Vector2(col_x, 645.0), 5.0, white)
+				_draw_text("AIRCRAFT", Vector2(col_x, 710.0), 3.0, heading)
+				var aircraft_id := LanNetwork.host_aircraft_id if is_host_side else LanNetwork.client_aircraft_id
+				var aircraft_rect := Rect2(col_x, 740.0, LAN_COL_W, 88.0)
+				var interactive := local_side and LanNetwork.can_select_aircraft()
+				var hovered := interactive and _lan_hover == "aircraft"
+				_draw_lan_aircraft_card(aircraft_rect, _lan_aircraft_name_for(aircraft_id), interactive, hovered, white, light, dim)
+				_draw_text("READY", Vector2(col_x, 860.0), 3.0, heading)
+				if local_side:
+					var ready_rect := _lan_local_ready_rect()
+					var ready_hovered := _lan_hover == "ready"
+					if ready_hovered:
+						draw_rect(ready_rect, Color(0.10, 0.12, 0.15, 1.0), true)
+					var local_ready := LanNetwork.get_local_ready()
+					draw_rect(ready_rect, white if ready_hovered else Color(0.45, 0.48, 0.54, 1.0), false, 3.0)
+					var ready_label := "CANCEL READY" if local_ready else "READY"
+					var ready_scale := 4.0
+					UiFont.draw_top_left(self, ready_label, Vector2(ready_rect.position.x + (ready_rect.size.x - UiFont.text_width(ready_label, ready_scale)) * 0.5, ready_rect.position.y + (ready_rect.size.y - UiFont.pixel_height(ready_scale)) * 0.5), ready_scale, Color(0.72, 0.90, 0.78, 1.0) if local_ready else white)
+				else:
+					var remote_ready := LanNetwork.client_ready if is_host_side else LanNetwork.host_ready
+					_draw_text("READY" if remote_ready else "NOT READY", Vector2(col_x, 900.0), 4.5, Color(0.72, 0.90, 0.78, 1.0) if remote_ready else dim)
+			_draw_text("SELECT AIRCRAFT TO CHANGE IT (UNREADIES YOUR SLOT)", Vector2(485.0, 1020.0), 3.0, dim)
+			_draw_text("BATTLE START: NEXT STAGE · HOST-AUTHORITATIVE SYNC" if not LanNetwork.both_ready() else "BOTH PLAYERS READY — BATTLE START NEXT STAGE", Vector2(485.0, 1062.0), 3.0, Color(0.72, 0.90, 0.78, 1.0) if LanNetwork.both_ready() else dim)
+		else:
+			# Host waiting for (or handshaking) the client.
+			_draw_text("HOST (YOU)", Vector2(LAN_COL_LEFT_X, 645.0), 5.0, white)
+			_draw_text("AIRCRAFT", Vector2(LAN_COL_LEFT_X, 710.0), 3.0, heading)
+			var local_rect := _lan_local_aircraft_rect()
+			var can_select := LanNetwork.can_select_aircraft()
+			_draw_lan_aircraft_card(local_rect, _lan_aircraft_name_for(LanNetwork.host_aircraft_id), can_select, can_select and _lan_hover == "aircraft", white, light, dim)
+			_draw_text("CLIENT", Vector2(LAN_COL_RIGHT_X, 645.0), 5.0, dim)
+			_draw_text("WAITING FOR CLIENT..." if LanNetwork.pending_peer_id == 0 else "CLIENT CONNECTING — HANDSHAKE...", Vector2(LAN_COL_RIGHT_X, 762.0), 3.5, dim)
+			_draw_text("READY CHECKS UNLOCK WHEN THE CLIENT JOINS", Vector2(LAN_COL_LEFT_X, 860.0), 3.0, dim)
+	_draw_lan_back_label("LEAVE", _lan_hover == "leave", white, light)
+
+
+func _draw_lan_page() -> void:
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var light := Color(0.72, 0.75, 0.80, 1.0)
+	var dim := Color(0.50, 0.53, 0.58, 1.0)
+	var heading := Color(0.64, 0.70, 0.78, 1.0)
+	if LanNetwork.phase == LanNetwork.Phase.IDLE:
+		_draw_lan_setup(white, light, dim, heading)
+	else:
+		_draw_lan_session(white, light, dim, heading)
