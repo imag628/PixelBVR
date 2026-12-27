@@ -1,0 +1,904 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PixelBVR — Official Roster Editor</title>
+  <style>
+:root {
+  --bg: #080a0d;
+  --panel: #0f1318;
+  --panel-2: #121820;
+  --line: #26303b;
+  --line-soft: #1a222c;
+  --text: #e8edf2;
+  --muted: #8b98a8;
+  --dim: #5f6d7d;
+  --accent: #f4c66a;
+  --green: #b9e2c8;
+  --red: #ff6b6b;
+  --blue: #9fd8ff;
+  --mono: "Cascadia Mono", "Consolas", "Courier New", monospace;
+  --sans: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; }
+button, input, select { font: inherit; }
+button { cursor: pointer; }
+code { font-family: var(--mono); color: var(--muted); }
+
+.topbar {
+  height: 74px; padding: 0 28px; display: flex; align-items: center; justify-content: space-between;
+  background: #0b0e12; border-bottom: 1px solid var(--line);
+}
+.brand { font-family: var(--mono); font-weight: 800; font-size: 24px; letter-spacing: 2px; }
+.brand span { color: var(--accent); font-weight: 500; font-size: 15px; letter-spacing: 1px; }
+.sub { color: var(--muted); font-family: var(--mono); font-size: 12px; margin-top: 4px; }
+.local-pill {
+  font-family: var(--mono); font-size: 12px; color: var(--green);
+  border: 1px solid #2d4b3e; padding: 8px 12px; background: #0e1914;
+}
+
+.layout { display: flex; height: calc(100vh - 74px); min-height: 0; }
+.sidebar {
+  width: 310px; flex: 0 0 310px; border-right: 1px solid var(--line); padding: 18px 16px;
+  display: flex; flex-direction: column; background: #0b0e12; min-height: 0;
+}
+.tabs { display: flex; gap: 8px; }
+.tab {
+  flex: 1; padding: 12px 8px; background: transparent; color: var(--muted);
+  border: 1px solid var(--line); font-family: var(--mono); font-weight: 700; letter-spacing: 1px;
+}
+.tab.active { color: #101418; background: var(--accent); border-color: var(--accent); }
+.side-actions { display: flex; gap: 8px; margin: 12px 0; }
+.small-btn {
+  flex: 1; padding: 9px 8px; background: #131921; border: 1px solid var(--line); color: var(--muted);
+  font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: .5px;
+}
+.small-btn:hover { border-color: #6d7f92; color: var(--text); }
+.small-btn:disabled { opacity: .35; cursor: default; }
+.entry-list { overflow: auto; min-height: 0; flex: 1; padding-right: 4px; display: flex; flex-direction: column; gap: 8px; }
+.entry {
+  width: 100%; text-align: left; background: #10151b; border: 1px solid var(--line-soft);
+  padding: 12px 13px; color: var(--muted);
+}
+.entry:hover { border-color: #465564; color: var(--text); }
+.entry.active { border-color: var(--accent); background: #1a1710; color: var(--text); }
+.entry .name { font-weight: 700; font-size: 15px; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry .id { font-family: var(--mono); font-size: 11px; color: var(--dim); margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry.new { border-style: dashed; border-color: var(--accent); }
+.side-foot { color: var(--dim); font-size: 12px; line-height: 1.6; border-top: 1px solid var(--line-soft); padding-top: 14px; margin-top: 12px; }
+
+.main { flex: 1; overflow: auto; min-width: 0; padding: 28px 34px 24px; }
+.empty-state { color: var(--muted); padding: 80px 10px; font-family: var(--mono); }
+.editor { max-width: 1450px; margin: 0 auto; }
+.hidden { display: none !important; }
+.editor-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+h1 { margin: 0; font-family: var(--mono); font-size: 28px; letter-spacing: .5px; color: var(--text); overflow-wrap: anywhere; }
+.subtitle { font-family: var(--mono); color: var(--muted); font-size: 12px; margin-top: 8px; letter-spacing: .3px; }
+.dirty-pill { color: #19130a; background: var(--accent); font-family: var(--mono); font-size: 12px; font-weight: 800; padding: 6px 10px; }
+.status { min-height: 24px; font-family: var(--mono); font-size: 13px; margin: 10px 0 6px; color: var(--green); white-space: pre-wrap; }
+.status.error { color: var(--red); }
+.status.warn { color: var(--accent); }
+.column-head {
+  display: flex; justify-content: space-between; color: var(--dim); font-family: var(--mono);
+  font-size: 11px; letter-spacing: 1.5px; border-bottom: 1px solid var(--line); padding: 10px 6px 8px;
+}
+.fields { display: flex; flex-direction: column; }
+.field {
+  display: grid; grid-template-columns: minmax(260px, 1fr) minmax(280px, 440px);
+  gap: 26px; align-items: center; padding: 11px 6px; border-bottom: 1px solid var(--line-soft);
+}
+.field:focus-within { background: #0f151c; }
+.field.has-error { background: #1d1011; }
+.field-label { min-width: 0; }
+.field-path { font-family: var(--mono); font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.field-desc { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.field-meta { color: var(--dim); font-family: var(--mono); font-size: 10px; margin-top: 3px; }
+.field-error { color: var(--red); font-family: var(--mono); font-size: 11px; margin-top: 4px; }
+.field input[type="text"], .field select {
+  width: 100%; height: 40px; padding: 0 12px; text-align: right; color: var(--text);
+  background: #070a0e; border: 1px solid #455364; outline: none; font-family: var(--mono); font-size: 13px;
+}
+.field input[type="text"]:focus, .field select:focus { border-color: var(--text); box-shadow: 0 0 0 2px #ffffff18; }
+.field input.changed { border-color: var(--accent); color: var(--accent); }
+.field input:disabled { color: var(--dim); border-color: #28313c; background: #0b0e12; }
+.field select { text-align: left; }
+.bool-btn {
+  width: 100%; height: 40px; background: #070a0e; border: 1px solid #455364; color: var(--text);
+  font-family: var(--mono); font-size: 13px; text-align: right; padding: 0 12px;
+}
+.bool-btn.changed { border-color: var(--accent); color: var(--accent); }
+.bool-btn:focus { border-color: var(--text); outline: none; }
+.footer {
+  display: flex; justify-content: space-between; align-items: center; gap: 20px;
+  padding: 20px 0 12px; position: sticky; bottom: 0; background: linear-gradient(transparent, var(--bg) 28%);
+}
+.footer-note { color: var(--dim); font-size: 12px; line-height: 1.5; }
+.footer-buttons { display: flex; gap: 10px; flex-shrink: 0; }
+.btn { min-width: 130px; padding: 12px 18px; font-family: var(--mono); font-weight: 800; letter-spacing: 1px; border: 1px solid var(--line); }
+.btn.primary { color: #101418; background: var(--accent); border-color: var(--accent); }
+.btn.primary:hover { background: #ffe0a0; }
+.btn.primary:disabled { background: #3b3425; border-color: #3b3425; color: #84775d; cursor: default; }
+.btn.ghost { background: #10151b; color: var(--muted); }
+.btn.ghost:hover { color: var(--text); border-color: #6d7f92; }
+.btn.danger { background: #1b1011; color: #ff9c9c; border-color: #6b2c2c; min-width: 150px; }
+.btn.danger:hover { color: #fff; border-color: var(--red); background: #2a1416; }
+.btn.danger:disabled { opacity: .35; cursor: default; }
+.toast {
+  position: fixed; right: 24px; bottom: 24px; max-width: 520px; padding: 13px 16px;
+  background: #151c24; border: 1px solid #53687d; color: var(--text); font-size: 13px; box-shadow: 0 10px 30px #0009;
+  z-index: 20;
+}
+.toast.error { border-color: var(--red); color: #ffd1d1; }
+@media (max-width: 900px) {
+  .sidebar { width: 240px; flex-basis: 240px; }
+  .main { padding: 20px 18px; }
+  .field { grid-template-columns: 1fr; gap: 8px; }
+  .field input[type="text"], .field select, .bool-btn { text-align: left; }
+  .footer { align-items: flex-start; flex-direction: column; }
+}
+
+.side-actions { flex-wrap: wrap; }
+.small-btn.primary { background: var(--accent); color: #101418; border-color: var(--accent); flex-basis: 100%; }
+.small-btn.primary:hover { background: #ffe0a0; color: #101418; border-color: #ffe0a0; }
+.small-btn:disabled { opacity: .35; cursor: default; }
+.tab:disabled { opacity: .35; cursor: default; }
+
+</style>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div>
+        <div class="brand">PIXELBVR <span>// OFFICIAL ROSTER EDITOR</span></div>
+        <div class="sub" id="rootLabel">No files loaded · choose official/aircraft.json + official/missiles.json</div>
+      </div>
+      <div class="local-pill">LOCAL FILE MODE · no server</div>
+    </header>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-collection="aircraft" role="tab">AIRCRAFTS</button>
+          <button class="tab" data-collection="missiles" role="tab">MISSILES</button>
+        </div>
+        <div class="side-actions">
+          <button id="openFilesBtn" class="small-btn primary" title="Choose BOTH official/aircraft.json and official/missiles.json">OPEN OFFICIAL FILES</button>
+          <button id="newCopyBtn" class="small-btn" title="Copy selected official preset as a new official entry">＋ NEW FROM COPY</button>
+          <button id="reloadBtn" class="small-btn" title="Reload both official JSON files from disk">RELOAD</button>
+        </div>
+        <div id="entryList" class="entry-list"></div>
+        <div class="side-foot">
+          Select <code>official/aircraft.json</code> + <code>official/missiles.json</code> once.<br>
+          Chrome/Edge writes directly back via file handles; fallback downloads JSON. No data leaves this page.
+        </div>
+      </aside>
+
+      <main class="main">
+        <div id="emptyState" class="empty-state">OPEN OFFICIAL FILES — select both official/aircraft.json and official/missiles.json from the official folder.</div>
+        <div id="editor" class="editor hidden">
+          <div class="editor-head">
+            <div>
+              <h1 id="configTitle"></h1>
+              <div id="configSubtitle" class="subtitle"></div>
+            </div>
+            <div id="dirtyPill" class="dirty-pill hidden">UNSAVED</div>
+          </div>
+          <div id="statusBar" class="status"></div>
+          <div class="column-head"><span>PARAMETER / DESCRIPTION</span><span>VALUE</span></div>
+          <div id="fields" class="fields"></div>
+          <div class="footer">
+            <div class="footer-note" id="footerNote"></div>
+            <div class="footer-buttons">
+              <button id="deleteEntryBtn" class="btn danger" title="Delete the selected saved official entry">DELETE ENTRY</button>
+              <button id="discardBtn" class="btn ghost">DISCARD</button>
+              <button id="applyBtn" class="btn primary">APPLY</button>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+  <input id="fileInput" type="file" accept=".json" multiple class="hidden">
+  <script>
+const __METADATA__ = {"aircraft": {"id": {"kind": "readonly", "desc": "唯一标识符（只读）"}, "display_name": {"kind": "string", "nonempty": true, "desc": "显示名称"}, "description": {"kind": "string", "desc": "机型说明"}, "visual.aircraft_sprite": {"kind": "string", "nonempty": true, "desc": "机体贴图资源路径"}, "visual.exhaust_sprite": {"kind": "string", "nonempty": true, "desc": "尾焰贴图资源路径"}, "visual.afterburner_trail_rate": {"kind": "float", "min": 0.0, "max": 1000.0, "desc": "加力尾迹粒子发射速率"}, "flight.empty_ab_acceleration_kmh_s": {"kind": "float", "min": 0.01, "max": 500.0, "desc": "空挂加力加速度（km/h/s）"}, "flight.dry_top_speed_kmh": {"kind": "float", "min": 1.0, "max": 10000.0, "desc": "干推力极速（km/h）"}, "flight.ab_top_speed_kmh": {"kind": "float", "min": 1.0, "max": 10000.0, "desc": "加力极速（km/h）"}, "flight.max_g": {"kind": "float", "min": 0.1, "max": 30.0, "desc": "最大可用过载（G）"}, "flight.lift_corner_speed_kmh": {"kind": "float", "min": 1.0, "max": 10000.0, "desc": "最大升力拐点速度（km/h）"}, "flight.low_speed_turn_rate_cap_deg_s": {"kind": "float", "min": 0.1, "max": 360.0, "desc": "低速转向角速度上限（°/s）"}, "flight.full_turn_extra_drag": {"kind": "float", "min": 0.0, "max": 100.0, "desc": "满转过载附加阻力系数"}, "flight.deep_stall_speed_kmh": {"kind": "float", "min": 0.1, "max": 5000.0, "desc": "深失速速度阈值（km/h）"}, "flight.steer_rate_per_s": {"kind": "float", "min": 0.01, "max": 20.0, "desc": "操纵输入速率（每秒）"}, "loadout.max_missile_count": {"kind": "int", "min": 0.0, "max": 100.0, "desc": "最大携带导弹数"}, "loadout.missile_id": {"kind": "string", "nonempty": true, "missile_ref": true, "desc": "默认挂载导弹 ID"}, "loadout.full_load_mass_increase": {"kind": "float", "min": 0.0, "max": 1.0, "desc": "满挂质量增加比例"}, "loadout.full_load_ab_top_speed_kmh": {"kind": "float", "min": 1.0, "max": 10000.0, "desc": "满挂加力极速（km/h）"}, "defense.cannon_max_hits": {"kind": "int", "min": 1.0, "max": 100.0, "desc": "机炮可承受命中数"}, "defense.cannon_reset_seconds": {"kind": "float", "min": 0.01, "max": 600.0, "desc": "机炮命中恢复间隔（秒）"}, "cannon.fire_rate_per_second": {"kind": "float", "min": 0.1, "max": 1000.0, "desc": "机炮射速（发/秒）"}, "cannon.max_ammo": {"kind": "int", "min": 1.0, "max": 100000.0, "desc": "机炮最大弹药量"}, "cannon.burst_duration_seconds": {"kind": "float", "min": 0.01, "max": 100.0, "desc": "持续射击满热时间（秒）"}, "cannon.full_cool_seconds": {"kind": "float", "min": 0.01, "max": 100.0, "desc": "机炮完全冷却时间（秒）"}, "cannon.reload_seconds": {"kind": "float", "min": 0.01, "max": 1000.0, "desc": "机炮装填时间（秒）"}, "cannon.muzzle_speed_kmh": {"kind": "float", "min": 1.0, "max": 20000.0, "desc": "炮口初速（km/h）"}, "cannon.bullet_lifetime_seconds": {"kind": "float", "min": 0.01, "max": 60.0, "desc": "机炮子弹存活时间（秒）"}, "radar.search_range_km": {"kind": "float", "min": 0.1, "max": 1000.0, "desc": "雷达搜索距离（km）"}, "radar.search_half_angle_deg": {"kind": "float", "min": 1.0, "max": 180.0, "desc": "雷达搜索半角（°）"}, "rwr.enemy_tracking_warning_half_angle_deg": {"kind": "float", "min": 0.0, "max": 180.0, "desc": "敌跟踪告警响应半角（°）"}, "countermeasures.chaff_charges": {"kind": "int", "min": 0.0, "max": 1000.0, "desc": "箔条初始数量"}, "countermeasures.chaff_replenish_seconds": {"kind": "float", "min": 0.0, "max": 600.0, "desc": "箔条补充间隔（秒，0 关闭）"}}, "missiles": {"id": {"kind": "readonly", "desc": "唯一标识符（只读）"}, "display_name": {"kind": "string", "nonempty": true, "desc": "显示名称"}, "description": {"kind": "string", "desc": "导弹说明"}, "visual.boost_sprite": {"kind": "string", "nonempty": true, "desc": "助推段贴图路径"}, "visual.glide_sprite": {"kind": "string", "nonempty": true, "desc": "滑行段贴图路径"}, "visual.trail_rate": {"kind": "float", "min": 0.0, "max": 1000.0, "desc": "尾迹发射速率"}, "propulsion.power_seconds": {"kind": "float", "min": 0.01, "max": 600.0, "desc": "发动机工作时间（秒）"}, "propulsion.boost_acceleration_kmh_s": {"kind": "float", "min": 0.01, "max": 5000.0, "desc": "助推加速度（km/h/s）"}, "propulsion.drag_coeff": {"kind": "float", "min": 0.0, "max": 10.0, "desc": "空气阻力系数"}, "propulsion.self_destruct_speed_kmh": {"kind": "float", "min": 0.0, "max": 10000.0, "desc": "自毁速度阈值（km/h）"}, "agility.turn_g_normal": {"kind": "float", "min": 0.1, "max": 100.0, "desc": "正常转弯过载（G）"}, "agility.turn_g_deadtime": {"kind": "float", "min": 0.0, "max": 100.0, "desc": "僵直期转弯过载（G）"}, "agility.turn_deadtime_seconds": {"kind": "float", "min": 0.0, "max": 600.0, "desc": "转弯僵直时间（秒）"}, "agility.turn_rate_cap_deg_s": {"kind": "float", "min": 0.1, "max": 720.0, "desc": "最大转弯角速度（°/s）"}, "agility.lift_corner_speed_kmh": {"kind": "float", "min": 0.1, "max": 10000.0, "desc": "升力拐点速度（km/h）"}, "agility.turn_drag_c": {"kind": "float", "min": 0.0, "max": 100.0, "desc": "转弯诱导阻力系数"}, "seeker.range_km": {"kind": "float", "min": 0.1, "max": 1000.0, "desc": "导引头作用距离（km）"}, "seeker.search_half_angle_deg": {"kind": "float", "min": 0.1, "max": 180.0, "desc": "自主搜索半角（°）"}, "seeker.track_half_angle_deg": {"kind": "float", "min": 0.1, "max": 180.0, "desc": "跟踪半角（°）"}, "lock_quality.capability": {"kind": "float", "min": 0.1, "max": 100000.0, "desc": "锁定能力值（C）"}, "lock_quality.quality_roll_min": {"kind": "float", "min": 0.01, "max": 100.0, "desc": "品控随机下限"}, "lock_quality.quality_roll_max": {"kind": "float", "min": 0.01, "max": 100.0, "desc": "品控随机上限"}, "lock_quality.required_dv_min_kmh": {"kind": "float", "min": 0.0, "max": 1000000.0, "desc": "近距实际门限下限（C=100 q=1 无箔条，km/h）"}, "lock_quality.required_dv_max_kmh": {"kind": "float", "min": 0.0, "max": 1000000.0, "desc": "远距实际门限上限（C=100 q=1 无箔条，km/h）"}, "lock_quality.low_quality_grace_seconds": {"kind": "float", "min": 0.0, "max": 600.0, "desc": "低质量宽限时间（秒）"}, "warhead.fuse_radius_km": {"kind": "float", "min": 0.0, "max": 1000.0, "desc": "近炸引信作用半径（km）"}, "warhead.proximity_fuse_enabled": {"kind": "bool", "desc": "启用近炸引信"}}};
+(() => {
+  "use strict";
+
+  // Injected by the generator; comes from scripts/config_editor.gd.
+  const META = __METADATA__;
+  const FILE_NAMES = { aircraft: "aircraft.json", missiles: "missiles.json" };
+  const REQUIRED_IDS = { aircraft: "f35a_current", missiles: "aim_120d" };
+
+  let docs = { aircraft: null, missiles: null };
+  let sources = { aircraft: null, missiles: null };
+  let rawBaseline = { aircraft: "", missiles: "" };
+  let fallbackMode = false;
+  let loaded = false;
+  let collection = "aircraft";
+  let originalId = null;
+  let sourceId = null;
+  let isNew = false;
+  let fields = [];
+  let baselineTexts = {};
+  let draftTexts = {};
+  let errors = {};
+  let fieldNodes = new Map();
+  let busy = false;
+
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const deepClone = (obj) => JSON.parse(JSON.stringify(obj));
+  const entries = (col = collection) => (docs[col] && Array.isArray(docs[col][col]) ? docs[col][col] : []);
+  const metaFor = (col, path) => META[col][path] || { kind: "float", desc: path };
+  const collectionPath = (col) => `official/${FILE_NAMES[col]}`;
+
+  function flatten(value, prefix = "") {
+    const out = [];
+    for (const [key, item] of Object.entries(value)) {
+      const path = prefix ? `${prefix}.${key}` : key;
+      if (item && typeof item === "object" && !Array.isArray(item)) out.push(...flatten(item, path));
+      else out.push({ path, value: item });
+    }
+    return out;
+  }
+
+  function formatValue(kind, value) {
+    if (kind === "readonly") return String(value);
+    if (kind === "int") return String(Math.round(Number(value)));
+    if (kind === "float") return String(Number(value));
+    if (kind === "bool") return value ? "true" : "false";
+    return String(value);
+  }
+
+  function setNested(target, parts, value) {
+    let cursor = target;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (!cursor[parts[i]] || typeof cursor[parts[i]] !== "object") cursor[parts[i]] = {};
+      cursor = cursor[parts[i]];
+    }
+    cursor[parts[parts.length - 1]] = value;
+  }
+
+  function inRange(info, value) {
+    if (info.min !== undefined && value < Number(info.min)) return false;
+    if (info.max !== undefined && value > Number(info.max)) return false;
+    return true;
+  }
+
+  function rangeText(info) {
+    return `RANGE ${info.min ?? "-inf"}..${info.max ?? "+inf"}`;
+  }
+
+  function validateText(field, raw) {
+    const info = field.meta;
+    const text = String(raw).trim();
+    if (field.kind === "readonly") return "";
+    if (field.kind === "string") {
+      if (info.nonempty && !text) return "REQUIRED";
+      if (info.missile_ref) {
+        const ids = new Set(entries("missiles").map((e) => String(e.id)));
+        if (!ids.has(text)) return "UNKNOWN MISSILE ID";
+      }
+      return "";
+    }
+    if (field.kind === "bool") return text === "true" || text === "false" ? "" : "TRUE OR FALSE";
+    if (field.kind === "int") {
+      if (!/^[+-]?\d+$/.test(text)) return "INTEGER REQUIRED";
+      return inRange(info, Number(text)) ? "" : rangeText(info);
+    }
+    if (text === "" || !Number.isFinite(Number(text))) return "NUMBER REQUIRED";
+    return inRange(info, Number(text)) ? "" : rangeText(info);
+  }
+
+  function validateAll() {
+    const next = {};
+    for (const field of fields) {
+      const message = validateText(field, draftTexts[field.path] ?? "");
+      if (message) next[field.path] = message;
+    }
+    if (isNew) {
+      const idText = String(draftTexts.id ?? "").trim();
+      if (!idText) next.id = "REQUIRED";
+      else if (entries().some((e) => String(e.id) === idText)) next.id = "DUPLICATE ID";
+    }
+    if (collection === "missiles") {
+      const pairs = [
+        ["lock_quality.quality_roll_min", "lock_quality.quality_roll_max"],
+        ["lock_quality.required_dv_min_kmh", "lock_quality.required_dv_max_kmh"],
+      ];
+      for (const [lowPath, highPath] of pairs) {
+        if (next[lowPath] || next[highPath]) continue;
+        const low = Number(draftTexts[lowPath]);
+        const high = Number(draftTexts[highPath]);
+        if (Number.isFinite(low) && Number.isFinite(high) && low > high) {
+          next[highPath] = `MUST BE >= ${lowPath.split(".").pop()}`;
+        }
+      }
+    }
+    return next;
+  }
+
+  function currentEntry() {
+    if (isNew || !loaded) return null;
+    return entries().find((e) => String(e.id) === originalId) || null;
+  }
+
+  function isDirty() {
+    if (isNew) return true;
+    for (const field of fields) {
+      if (field.kind === "readonly") continue;
+      if ((draftTexts[field.path] ?? "") !== (baselineTexts[field.path] ?? "")) return true;
+    }
+    return false;
+  }
+
+  function currentDisplayName() {
+    const name = String(draftTexts.display_name ?? "").trim();
+    if (name) return name;
+    if (isNew) return String(draftTexts.id ?? "NEW").trim() || "NEW";
+    return originalId || "";
+  }
+
+  function displayId() {
+    if (isNew) return String(draftTexts.id ?? "NEW").trim() || "NEW";
+    return originalId || "";
+  }
+
+  function confirmDiscard() {
+    if (!isDirty()) return true;
+    return window.confirm("Discard unsaved changes?");
+  }
+
+  function setStatus(message, kind = "") {
+    const bar = $("statusBar");
+    bar.textContent = message || "";
+    bar.className = "status" + (kind ? " " + kind : "");
+  }
+
+  function toast(message, isError = false) {
+    const node = $("toast");
+    node.textContent = message;
+    node.className = "toast" + (isError ? " error" : "");
+    window.clearTimeout(toast._timer);
+    toast._timer = window.setTimeout(() => node.classList.add("hidden"), 3200);
+  }
+
+  function buildFields(entry) {
+    fields = flatten(entry).map((item) => {
+      const meta = metaFor(collection, item.path);
+      const kind = item.path === "id" && isNew ? "string" : String(meta.kind || "float");
+      return { path: item.path, value: item.value, meta, kind, readonly: kind === "readonly" };
+    });
+    baselineTexts = {};
+    draftTexts = {};
+    for (const field of fields) {
+      if (field.kind === "readonly") {
+        draftTexts[field.path] = String(field.value);
+      } else {
+        const text = formatValue(field.kind, field.value);
+        baselineTexts[field.path] = text;
+        draftTexts[field.path] = text;
+      }
+    }
+    errors = {};
+    fieldNodes = new Map();
+  }
+
+  function selectEntry(id, { clearStatus = true } = {}) {
+    const entry = entries().find((e) => String(e.id) === String(id));
+    if (!entry) return;
+    originalId = String(entry.id);
+    sourceId = null;
+    isNew = false;
+    buildFields(entry);
+    if (clearStatus) setStatus("");
+    renderAll();
+  }
+
+  function startNewCopy() {
+    if (busy || !loaded || !confirmDiscard()) return;
+    const source = currentEntry();
+    if (!source) return;
+    const copy = deepClone(source);
+    const ids = new Set(entries().map((e) => String(e.id)));
+    const base = String(source.id);
+    let candidate = `${base}_copy`;
+    let n = 2;
+    while (ids.has(candidate)) candidate = `${base}_copy_${n++}`;
+    copy.id = candidate;
+    copy.display_name = `${String(copy.display_name || base)} COPY`;
+    originalId = null;
+    sourceId = base;
+    isNew = true;
+    buildFields(copy);
+    setStatus("NEW OFFICIAL ENTRY — edit the id/name/values, then APPLY to append it to the official JSON.", "warn");
+    renderAll();
+  }
+
+  function parseDocument(text, col) {
+    let doc;
+    try {
+      doc = JSON.parse(text);
+    } catch (error) {
+      throw new Error(`${FILE_NAMES[col]} is not valid JSON`);
+    }
+    if (!doc || typeof doc !== "object" || doc.schema_version !== 1) throw new Error(`${FILE_NAMES[col]}: schema_version must be 1`);
+    if (!Array.isArray(doc[col])) throw new Error(`${FILE_NAMES[col]}: missing array '${col}'`);
+    return doc;
+  }
+
+  async function readSourceObject(src) {
+    const file = src.handle ? await src.handle.getFile() : src.file;
+    return await file.text();
+  }
+
+  async function readSource(col) {
+    const src = sources[col];
+    if (!src) throw new Error("NO FILE LOADED");
+    return await readSourceObject(src);
+  }
+
+  async function adoptSources(list) {
+    const byName = {};
+    for (const src of list) byName[String(src.name)] = src;
+    if (!byName["aircraft.json"] || !byName["missiles.json"]) {
+      throw new Error("请同时选择 official 文件夹里的 aircraft.json 和 missiles.json");
+    }
+    const newDocs = {}, newRaw = {}, newSources = {};
+    for (const col of ["aircraft", "missiles"]) {
+      const src = byName[FILE_NAMES[col]];
+      const text = await readSourceObject(src);
+      newDocs[col] = parseDocument(text, col);
+      newRaw[col] = text;
+      newSources[col] = src;
+    }
+    docs = newDocs;
+    rawBaseline = newRaw;
+    sources = newSources;
+    fallbackMode = !sources.aircraft.handle || !sources.missiles.handle;
+    loaded = true;
+    collection = "aircraft";
+    originalId = null; sourceId = null; isNew = false;
+    if (entries().length) selectEntry(String(entries()[0].id), { clearStatus: false });
+    else renderAll();
+    setStatus(
+      fallbackMode
+        ? "FILES LOADED (download mode) — APPLY will download the updated JSON; replace official/ file manually. Direct write needs Chrome/Edge."
+        : "FILES LOADED — APPLY writes directly back to the selected official JSON files.",
+      fallbackMode ? "warn" : "ok",
+    );
+    toast(fallbackMode ? "Loaded in download mode" : "Loaded official files");
+  }
+
+  async function openFiles() {
+    if (busy) return;
+    if (!confirmDiscard()) return;
+    if (typeof window.showOpenFilePicker === "function") {
+      try {
+        const handles = await window.showOpenFilePicker({
+          multiple: true,
+          types: [{ description: "PixelBVR official JSON", accept: { "application/json": [".json"] } }],
+        });
+        await adoptSources(handles.map((handle) => ({ name: handle.name, handle })));
+        return;
+      } catch (error) {
+        if (error && error.name === "AbortError") return;
+        setStatus("File picker unavailable — using download fallback input.", "warn");
+      }
+    }
+    $("fileInput").click();
+  }
+
+  async function onFallbackFiles() {
+    const files = Array.from($("fileInput").files || []);
+    $("fileInput").value = "";
+    if (!files.length) return;
+    if (!confirmDiscard()) return;
+    try {
+      await adoptSources(files.map((file) => ({ name: file.name, file })));
+    } catch (error) {
+      setStatus(`OPEN FAILED — ${error.message}`, "error");
+      toast(error.message, true);
+    }
+  }
+
+  function renderTabs() {
+    for (const tab of document.querySelectorAll(".tab")) {
+      tab.classList.toggle("active", tab.dataset.collection === collection);
+      tab.disabled = !loaded;
+    }
+  }
+
+  function renderList() {
+    const list = $("entryList");
+    list.innerHTML = "";
+    if (!loaded) return;
+    if (isNew) {
+      const btn = el("button", "entry new active");
+      btn.type = "button";
+      btn.append(el("div", "name", currentDisplayName()), el("div", "id", `${displayId()} · new unsaved official entry`));
+      btn.addEventListener("click", () => {});
+      list.append(btn);
+    }
+    for (const entry of entries()) {
+      const btn = el("button", "entry" + (!isNew && String(entry.id) === originalId ? " active" : ""));
+      btn.type = "button";
+      btn.append(el("div", "name", String(entry.display_name || entry.id)), el("div", "id", String(entry.id)));
+      btn.addEventListener("click", () => {
+        if (busy) return;
+        if (!isNew && String(entry.id) === originalId) return;
+        if (!confirmDiscard()) return;
+        selectEntry(String(entry.id));
+      });
+      list.append(btn);
+    }
+  }
+
+  function metaText(field) {
+    const info = field.meta;
+    if (field.readonly) return "READ ONLY";
+    if (field.kind === "bool") return "BOOLEAN";
+    if (field.kind === "int" || field.kind === "float") {
+      const bits = [field.kind.toUpperCase()];
+      if (info.min !== undefined || info.max !== undefined) bits.push(`${info.min ?? "-inf"}..${info.max ?? "+inf"}`);
+      return bits.join(" · ");
+    }
+    const bits = ["STRING"];
+    if (info.nonempty) bits.push("REQUIRED");
+    if (info.missile_ref) bits.push("OFFICIAL MISSILE ID");
+    return bits.join(" · ");
+  }
+
+  function buildEditor() {
+    const host = $("fields");
+    host.innerHTML = "";
+    fieldNodes = new Map();
+    const missiles = entries("missiles");
+    for (const field of fields) {
+      const row = el("div", "field");
+      const label = el("div", "field-label");
+      label.append(el("div", "field-path", field.path));
+      label.append(el("div", "field-desc", String(field.meta.desc || field.path)));
+      label.append(el("div", "field-meta", metaText(field)));
+      const err = el("div", "field-error");
+      label.append(err);
+      let input;
+      if (field.kind === "bool") {
+        input = el("button", "bool-btn");
+        input.type = "button";
+        input.addEventListener("click", () => {
+          draftTexts[field.path] = draftTexts[field.path] === "true" ? "false" : "true";
+          refreshFieldStates();
+        });
+      } else if (field.meta.missile_ref && !field.readonly) {
+        input = el("select");
+        for (const missile of missiles) {
+          const opt = document.createElement("option");
+          opt.value = String(missile.id);
+          opt.textContent = `${missile.display_name || missile.id}  ·  ${missile.id}`;
+          input.append(opt);
+        }
+        input.addEventListener("change", () => {
+          draftTexts[field.path] = input.value;
+          refreshFieldStates();
+        });
+      } else {
+        input = el("input");
+        input.type = "text";
+        input.spellcheck = false;
+        input.autocomplete = "off";
+        input.addEventListener("input", () => {
+          draftTexts[field.path] = input.value;
+          refreshFieldStates();
+        });
+      }
+      input.dataset.path = field.path;
+      input.disabled = field.readonly;
+      input.value = draftTexts[field.path] ?? "";
+      if (field.kind === "bool") input.textContent = draftTexts[field.path] ?? "false";
+      row.append(label, input);
+      host.append(row);
+      fieldNodes.set(field.path, { row, input, err, field });
+    }
+  }
+
+  function refreshFieldStates() {
+    errors = validateAll();
+    for (const [path, node] of fieldNodes) {
+      const { row, input, err, field } = node;
+      if (field.kind === "bool") input.textContent = draftTexts[path] ?? "false";
+      else if (input.tagName === "SELECT") input.value = draftTexts[path] ?? "";
+      const changed = !field.readonly && (draftTexts[path] ?? "") !== (baselineTexts[path] ?? "");
+      input.classList.toggle("changed", changed);
+      row.classList.toggle("has-error", Boolean(errors[path]));
+      err.textContent = errors[path] || "";
+    }
+    const dirty = isDirty();
+    $("configTitle").textContent = `CONFIG-${currentDisplayName()}`;
+    const typeName = collection === "aircraft" ? "AIRCRAFT" : "MISSILE";
+    $("configSubtitle").textContent = `${typeName}   /   ${displayId()}   /   ${fields.length} PARAMETERS   /   ${isNew ? "NEW OFFICIAL" : "OFFICIAL"}`;
+    $("dirtyPill").classList.toggle("hidden", !dirty);
+    $("applyBtn").disabled = busy || !dirty || Object.keys(errors).length > 0;
+    $("discardBtn").disabled = busy || !dirty;
+    $("newCopyBtn").disabled = busy || isNew || !currentEntry();
+    $("reloadBtn").disabled = busy || !loaded;
+    $("deleteEntryBtn").disabled = busy || isNew || !originalId || originalId === REQUIRED_IDS[collection];
+    if (!loaded) {
+      $("rootLabel").textContent = "No files loaded · choose official/aircraft.json + official/missiles.json";
+    } else {
+      $("rootLabel").textContent = `${fallbackMode ? "DOWNLOAD MODE" : "DIRECT WRITE"} · editing ${collectionPath(collection)}`;
+    }
+    const errorCount = Object.keys(errors).length;
+    $("footerNote").textContent = errorCount
+      ? `${errorCount} field error${errorCount > 1 ? "s" : ""} — fix before APPLY. Nothing is written until APPLY.`
+      : (fallbackMode
+        ? "APPLY/DELETE download the updated JSON. Move it into official/ to finish."
+        : "APPLY/DELETE validate and write this official JSON via the browser file handle. DISCARD/RELOAD leave disk unchanged.");
+  }
+
+  function renderEditor() {
+    const hasDraft = loaded && (isNew || Boolean(currentEntry()));
+    $("emptyState").classList.toggle("hidden", hasDraft);
+    $("editor").classList.toggle("hidden", !hasDraft);
+    if (!hasDraft) {
+      $("emptyState").textContent = loaded
+        ? "No entries in this collection."
+        : "No official files loaded. Click OPEN FILES and select BOTH aircraft.json and missiles.json from the official folder. Edits only touch official JSON files; no server, no installation.";
+      $("newCopyBtn").disabled = true;
+      $("reloadBtn").disabled = true;
+      return;
+    }
+    buildEditor();
+    refreshFieldStates();
+  }
+
+  function renderAll() {
+    renderTabs();
+    renderList();
+    renderEditor();
+  }
+
+  function parseValueForSave(field, raw) {
+    const text = String(raw).trim();
+    if (field.kind === "string") return text;
+    if (field.kind === "bool") return text === "true";
+    if (field.kind === "int") return parseInt(text, 10);
+    return Number(text);
+  }
+
+  function buildUpdatedDocument() {
+    const col = collection;
+    const doc = deepClone(docs[col]);
+    const items = doc[col];
+    let working, targetIndex = -1;
+    if (isNew) {
+      const source = items.find((e) => String(e.id) === sourceId);
+      if (!source) throw new Error("SOURCE ENTRY NOT FOUND");
+      working = deepClone(source);
+      working.id = String(draftTexts.id ?? "").trim();
+    } else {
+      targetIndex = items.findIndex((e) => String(e.id) === originalId);
+      if (targetIndex < 0) throw new Error("ENTRY NOT FOUND");
+      working = items[targetIndex];
+    }
+    for (const field of fields) {
+      if (field.readonly) continue;
+      setNested(working, field.path.split("."), parseValueForSave(field, draftTexts[field.path]));
+    }
+    if (isNew) items.push(working);
+    else items[targetIndex] = working;
+    if (!items.some((e) => String(e.id) === REQUIRED_IDS[col])) throw new Error("REQUIRED ENTRY MISSING");
+    const ids = items.map((e) => String(e.id));
+    if (new Set(ids).size !== ids.length) throw new Error("DUPLICATE ID");
+    return { doc, out: JSON.stringify(doc, null, 2) + "\n", id: String(working.id) };
+  }
+
+  async function writeDocument(col, out) {
+    const src = sources[col];
+    if (!src) throw new Error("NO FILE LOADED");
+    if (src.handle) {
+      let permission = "granted";
+      if (src.handle.queryPermission) permission = await src.handle.queryPermission({ mode: "readwrite" });
+      if (permission !== "granted" && src.handle.requestPermission) permission = await src.handle.requestPermission({ mode: "readwrite" });
+      if (permission !== "granted") throw new Error("WRITE PERMISSION DENIED");
+      const writable = await src.handle.createWritable();
+      await writable.write(out);
+      await writable.close();
+    } else {
+      const blob = new Blob([out], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = src.name;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }
+
+  async function applyChanges() {
+    errors = validateAll();
+    if (Object.keys(errors).length) {
+      refreshFieldStates();
+      setStatus("INVALID INPUT — nothing written.", "error");
+      return;
+    }
+    busy = true;
+    refreshFieldStates();
+    setStatus("APPLYING…", "warn");
+    const col = collection;
+    try {
+      const payload = buildUpdatedDocument();
+      const src = sources[col];
+      if (src && src.handle) {
+        const current = await readSourceObject(src);
+        if (current !== rawBaseline[col]) throw new Error("FILE CHANGED ON DISK - RELOAD");
+      }
+      await writeDocument(col, payload.out);
+      docs[col] = payload.doc;
+      rawBaseline[col] = payload.out;
+      busy = false;
+      originalId = null; isNew = false; sourceId = null;
+      if (entries().some((e) => String(e.id) === payload.id)) selectEntry(payload.id, { clearStatus: false });
+      else renderAll();
+      if (fallbackMode) {
+        setStatus(`APPLIED · downloaded ${FILE_NAMES[col]} — move it into official/ to finish.`, "warn");
+        toast("Updated JSON downloaded — replace the official file manually.");
+      } else {
+        setStatus(`APPLIED · ${collectionPath(col)} written to disk.`, "ok");
+        toast("APPLIED");
+      }
+    } catch (error) {
+      busy = false;
+      refreshFieldStates();
+      setStatus(`APPLY FAILED — ${error.message}`, "error");
+      toast(error.message, true);
+    }
+  }
+
+  async function reloadFromDisk() {
+    if (busy || !loaded || !confirmDiscard()) return;
+    const keepCollection = collection;
+    const keepId = isNew ? sourceId : originalId;
+    try {
+      const newDocs = {}, newRaw = {};
+      for (const col of ["aircraft", "missiles"]) {
+        newRaw[col] = await readSource(col);
+        newDocs[col] = parseDocument(newRaw[col], col);
+      }
+      docs = newDocs;
+      rawBaseline = newRaw;
+      collection = keepCollection;
+      originalId = null; isNew = false; sourceId = null;
+      if (entries().some((e) => String(e.id) === String(keepId))) selectEntry(String(keepId), { clearStatus: false });
+      else if (entries().length) selectEntry(String(entries()[0].id), { clearStatus: false });
+      else renderAll();
+      setStatus("RELOADED from disk.", "ok");
+    } catch (error) {
+      setStatus(`RELOAD FAILED — ${error.message}`, "error");
+    }
+  }
+
+  async function deleteSelectedEntry() {
+    if (busy || !loaded || isNew || !originalId) return;
+    const col = collection;
+    const id = originalId;
+    if (id === REQUIRED_IDS[col]) {
+      setStatus("REQUIRED ENTRY CANNOT BE DELETED", "error");
+      return;
+    }
+    if (!window.confirm(`DELETE official ${col} entry "${id}"?\nThis writes ${collectionPath(col)} immediately. Unsaved draft changes will be lost.`)) return;
+    busy = true;
+    refreshFieldStates();
+    setStatus("DELETING…", "warn");
+    try {
+      const src = sources[col];
+      if (src && src.handle) {
+        const current = await readSourceObject(src);
+        if (current !== rawBaseline[col]) throw new Error("FILE CHANGED ON DISK - RELOAD");
+      }
+      if (col === "missiles") {
+        const aircraft = entries("aircraft");
+        const refs = aircraft.filter((a) => String((a.loadout || {}).missile_id || "") === id).map((a) => String(a.id));
+        if (refs.length) throw new Error(`MISSILE IS REFERENCED BY AIRCRAFT: ${refs.join(", ")}`);
+      }
+      const doc = deepClone(docs[col]);
+      const items = doc[col];
+      const index = items.findIndex((e) => String(e.id) === id);
+      if (index < 0) throw new Error("ENTRY NOT FOUND");
+      items.splice(index, 1);
+      if (!items.some((e) => String(e.id) === REQUIRED_IDS[col])) throw new Error("REQUIRED ENTRY MISSING");
+      const ids = items.map((e) => String(e.id));
+      if (new Set(ids).size !== ids.length) throw new Error("DUPLICATE ID");
+      const out = JSON.stringify(doc, null, 2) + "\n";
+      await writeDocument(col, out);
+      docs[col] = doc;
+      rawBaseline[col] = out;
+      busy = false;
+      originalId = null; sourceId = null; isNew = false;
+      const remaining = entries();
+      if (remaining.length) {
+        const next = remaining[Math.min(index, remaining.length - 1)];
+        selectEntry(String(next.id), { clearStatus: false });
+      } else {
+        renderAll();
+      }
+      if (fallbackMode) {
+        setStatus(`DELETED · downloaded ${FILE_NAMES[col]} — move it into official/ to finish.`, "warn");
+        toast("Updated JSON downloaded — replace the official file manually.");
+      } else {
+        setStatus(`DELETED · "${id}" removed from ${collectionPath(col)}.`, "ok");
+        toast("ENTRY DELETED");
+      }
+    } catch (error) {
+      busy = false;
+      refreshFieldStates();
+      setStatus(`DELETE FAILED — ${error.message}`, "error");
+      toast(error.message, true);
+    }
+  }
+
+  function discardDraft() {
+    if (busy || !isDirty()) return;
+    if (isNew) {
+      const fallback = sourceId && entries().some((e) => String(e.id) === sourceId) ? sourceId : (entries()[0] && String(entries()[0].id));
+      originalId = null; isNew = false; sourceId = null;
+      if (fallback) selectEntry(fallback, { clearStatus: false });
+      else renderAll();
+    } else if (originalId) {
+      selectEntry(originalId, { clearStatus: false });
+    }
+    setStatus("DISCARDED — nothing written.", "warn");
+  }
+
+  function wire() {
+    $("openFilesBtn").addEventListener("click", openFiles);
+    $("fileInput").addEventListener("change", onFallbackFiles);
+    for (const tab of document.querySelectorAll(".tab")) {
+      tab.addEventListener("click", () => {
+        const next = tab.dataset.collection;
+        if (busy || next === collection || !loaded) return;
+        if (!confirmDiscard()) return;
+        collection = next;
+        originalId = null; sourceId = null; isNew = false;
+        if (entries().length) selectEntry(String(entries()[0].id));
+        else { setStatus(""); renderAll(); }
+      });
+    }
+    $("newCopyBtn").addEventListener("click", startNewCopy);
+    $("applyBtn").addEventListener("click", applyChanges);
+    $("deleteEntryBtn").addEventListener("click", deleteSelectedEntry);
+    $("discardBtn").addEventListener("click", discardDraft);
+    $("reloadBtn").addEventListener("click", reloadFromDisk);
+    window.addEventListener("beforeunload", (event) => {
+      if (isDirty()) { event.preventDefault(); event.returnValue = ""; }
+    });
+    window.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (!$("applyBtn").disabled) applyChanges();
+      }
+    });
+  }
+
+  function init() {
+    wire();
+    renderAll();
+  }
+
+  init();
+})();
+
+  </script>
+</body>
+</html>

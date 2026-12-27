@@ -4,52 +4,52 @@
     {
       "id": "f35a_current",
       "display_name": "F-35A",
-      "description": "当前版本玩家使用的单发隐身战斗机原型",
+      "description": "超级大肥电",
       "visual": {
         "aircraft_sprite": "res://assets/sprites/player_f35.png",
         "exhaust_sprite": "res://assets/sprites/player_f35_exhaust.png",
-        "afterburner_trail_rate": 15.0
+        "afterburner_trail_rate": 15
       },
       "flight": {
-        "empty_ab_acceleration_kmh_s": 47.63375,
-        "dry_top_speed_kmh": 1100.0,
-        "ab_top_speed_kmh": 1500.0,
-        "max_g": 9.0,
+        "empty_ab_acceleration_kmh_s": 52,
+        "dry_top_speed_kmh": 1100,
+        "ab_top_speed_kmh": 1500,
+        "max_g": 9,
         "lift_corner_speed_kmh": 606.8,
-        "low_speed_turn_rate_cap_deg_s": 30.0,
+        "low_speed_turn_rate_cap_deg_s": 30,
         "full_turn_extra_drag": 2.515625,
-        "deep_stall_speed_kmh": 280.0,
-        "steer_rate_per_s": 2.0
+        "deep_stall_speed_kmh": 280,
+        "steer_rate_per_s": 2
       },
       "loadout": {
         "max_missile_count": 6,
         "missile_id": "aim_120d",
-        "full_load_mass_increase": 0.10,
-        "full_load_ab_top_speed_kmh": 1400.0
+        "full_load_mass_increase": 0.1,
+        "full_load_ab_top_speed_kmh": 1400
       },
       "defense": {
         "cannon_max_hits": 5,
-        "cannon_reset_seconds": 5.0
+        "cannon_reset_seconds": 5
       },
       "cannon": {
-        "fire_rate_per_second": 12.0,
+        "fire_rate_per_second": 12,
         "max_ammo": 100,
-        "burst_duration_seconds": 2.0,
-        "full_cool_seconds": 3.0,
-        "reload_seconds": 10.0,
-        "muzzle_speed_kmh": 3600.0,
+        "burst_duration_seconds": 2,
+        "full_cool_seconds": 3,
+        "reload_seconds": 10,
+        "muzzle_speed_kmh": 3600,
         "bullet_lifetime_seconds": 2.5
       },
       "radar": {
-        "search_range_km": 40.0,
-        "search_half_angle_deg": 60.0
+        "search_range_km": 40,
+        "search_half_angle_deg": 60
       },
       "rwr": {
-        "enemy_tracking_warning_half_angle_deg": 90.0
+        "enemy_tracking_warning_half_angle_deg": 90
       },
       "countermeasures": {
         "chaff_charges": 20,
-        "chaff_replenish_seconds": 6.0
+        "chaff_replenish_seconds": 6
       }
     }
   ]

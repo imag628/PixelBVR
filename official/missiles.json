@@ -4,38 +4,38 @@
     {
       "id": "aim_120d",
       "display_name": "AIM-120D",
-      "description": "主动雷达空空导弹；具备数据链与近炸引信",
+      "description": "老美常用的120D，不是区啊",
       "visual": {
         "boost_sprite": "res://assets/sprites/missile_boost.png",
         "glide_sprite": "res://assets/sprites/missile_glide.png",
-        "trail_rate": 25.0
+        "trail_rate": 25
       },
       "propulsion": {
-        "power_seconds": 6.0,
+        "power_seconds": 6,
         "boost_acceleration_kmh_s": 519.86038542,
-        "drag_coeff": 2.5672117798516493e-5,
-        "self_destruct_speed_kmh": 500.0
+        "drag_coeff": 0.000025672117798516493,
+        "self_destruct_speed_kmh": 500
       },
       "agility": {
-        "turn_g_normal": 20.0,
-        "turn_g_deadtime": 5.0,
-        "turn_deadtime_seconds": 4.0,
-        "turn_rate_cap_deg_s": 60.0,
+        "turn_g_normal": 20,
+        "turn_g_deadtime": 5,
+        "turn_deadtime_seconds": 4,
+        "turn_rate_cap_deg_s": 60,
         "lift_corner_speed_kmh": 674.3,
-        "turn_drag_c": 1.0
+        "turn_drag_c": 1
       },
       "seeker": {
-        "range_km": 12.0,
-        "search_half_angle_deg": 15.0,
-        "track_half_angle_deg": 45.0
+        "range_km": 12,
+        "search_half_angle_deg": 15,
+        "track_half_angle_deg": 45
       },
       "lock_quality": {
-        "capability": 100.0,
+        "capability": 100,
         "quality_roll_min": 0.8,
         "quality_roll_max": 1.2,
-        "required_dv_min_kmh": 20.0,
-      "required_dv_max_kmh": 300.0,
-        "low_quality_grace_seconds": 3.0
+        "required_dv_min_kmh": 20,
+        "required_dv_max_kmh": 300,
+        "low_quality_grace_seconds": 3
       },
       "warhead": {
         "fuse_radius_km": 0.2,
