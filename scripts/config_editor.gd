@@ -306,7 +306,8 @@ static func _entry_is_official(list: int, item_id: String) -> bool:
 ## local config file. Existing local entries and their user-edited descriptive
 ## fields are preserved. Returns {ok, id, message}.
 static func copy_official_as_custom(list: int, source_id: String) -> Dictionary:
-	if not _entry_is_official(list, source_id):
+	var official_source := GameConfig.get_official_aircraft(source_id) if list == 0 else GameConfig.get_official_missile(source_id)
+	if official_source.is_empty():
 		return {"ok": false, "id": "", "message": "NOT AN OFFICIAL PRESET"}
 	var path := GameConfig.get_aircraft_path() if list == 0 else GameConfig.get_missile_path()
 	var original_text := FileAccess.get_file_as_string(path)
@@ -329,10 +330,7 @@ static func copy_official_as_custom(list: int, source_id: String) -> Dictionary:
 	while existing_ids.has(new_id) or _official_id_exists(list, new_id):
 		new_id = "%s_custom_%d" % [source_id, suffix]
 		suffix += 1
-	var base: Dictionary = GameConfig.get_aircraft(source_id) if list == 0 else GameConfig.get_missile(source_id)
-	if base.is_empty():
-		base = GameConfig.get_official_aircraft(source_id) if list == 0 else GameConfig.get_official_missile(source_id)
-	var new_entry := base.duplicate(true)
+	var new_entry := official_source.duplicate(true)
 	new_entry["id"] = new_id
 	var display := str(new_entry.get("display_name", "")).strip_edges()
 	if display.is_empty():

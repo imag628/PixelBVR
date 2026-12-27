@@ -82,6 +82,7 @@ const AIRCRAFTS_BADGE_SCALE := 3.0
 const AIRCRAFTS_BADGE_GAP := 36.0
 const AIRCRAFTS_WHEEL_STEP := 110.0
 const AIRCRAFTS_BACK_RECT := Rect2(440.0, 1268.0, 520.0, 88.0)
+const AIRCRAFTS_SWITCH_RECT := Rect2(2050.0, 1272.0, 430.0, 88.0)
 ## CONFIG editor: two-line parameter rows on the left, right-aligned value boxes.
 const CONFIG_TITLE_ORIGIN := Vector2(80.0, 62.0)
 const CONFIG_SUBTITLE_ORIGIN := Vector2(82.0, 140.0)
@@ -168,6 +169,8 @@ var _aircrafts_press_list: int = -1
 var _aircrafts_press_index: int = -1
 var _aircrafts_drag_moved: bool = false
 var _aircrafts_back_hover: bool = false
+var _aircrafts_switch_hover: bool = false
+var _aircrafts_show_official: bool = false
 var _config_list: int = 0
 var _config_item_id: String = ""
 var _config_official: bool = false
@@ -382,6 +385,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_aircrafts_move_selection(5)
 			elif key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_SPACE:
 				_aircrafts_open_selected_config()
+			elif key == KEY_TAB:
+				_aircrafts_toggle_page()
 			get_viewport().set_input_as_handled()
 			return
 		if _page == Page.CONFIG:
@@ -577,8 +582,10 @@ func _enter_debug_page() -> void:
 func _enter_aircrafts_page() -> void:
 	_page = Page.AIRCRAFTS
 	_aircrafts_focus_list = 0
+	_aircrafts_show_official = false
 	_aircrafts_dragging_list = -1
 	_aircrafts_back_hover = false
+	_aircrafts_switch_hover = false
 	_aircrafts_press_list = -1
 	_aircrafts_press_index = -1
 	_aircrafts_drag_moved = false
@@ -590,18 +597,39 @@ func _enter_aircrafts_page() -> void:
 	queue_redraw()
 
 
+func _aircrafts_ids(list: int) -> Array:
+	if _aircrafts_show_official:
+		return GameConfig.get_official_aircraft_ids() if list == 0 else GameConfig.get_official_missile_ids()
+	var all_ids: Array = GameConfig.get_aircraft_ids() if list == 0 else GameConfig.get_missile_ids()
+	var custom_ids: Array = []
+	for raw_id in all_ids:
+		var id := str(raw_id)
+		var is_official := GameConfig.is_official_aircraft(id) if list == 0 else GameConfig.is_official_missile(id)
+		if not is_official:
+			custom_ids.append(raw_id)
+	return custom_ids
+
+
+func _aircrafts_entry(list: int, index: int) -> Dictionary:
+	var ids: Array = _aircrafts_ids(list)
+	if index < 0 or index >= ids.size():
+		return {}
+	var item_id := str(ids[index])
+	if _aircrafts_show_official:
+		return GameConfig.get_official_aircraft(item_id) if list == 0 else GameConfig.get_official_missile(item_id)
+	return GameConfig.get_aircraft(item_id) if list == 0 else GameConfig.get_missile(item_id)
+
+
 func _aircrafts_item_count(list: int) -> int:
-	if list == 0:
-		return GameConfig.get_aircraft_ids().size()
-	return GameConfig.get_missile_ids().size()
+	return _aircrafts_ids(list).size()
 
 
 func _aircrafts_display_name(list: int, index: int) -> String:
-	var ids: Array = GameConfig.get_aircraft_ids() if list == 0 else GameConfig.get_missile_ids()
+	var ids: Array = _aircrafts_ids(list)
 	if index < 0 or index >= ids.size():
 		return ""
 	var item_id := str(ids[index])
-	var entry: Dictionary = GameConfig.get_aircraft(item_id) if list == 0 else GameConfig.get_missile(item_id)
+	var entry := _aircrafts_entry(list, index)
 	var display_name := str(entry.get("display_name", "")).strip_edges()
 	if display_name.is_empty():
 		return item_id
@@ -609,11 +637,7 @@ func _aircrafts_display_name(list: int, index: int) -> String:
 
 
 func _aircrafts_is_official(list: int, index: int) -> bool:
-	var ids: Array = GameConfig.get_aircraft_ids() if list == 0 else GameConfig.get_missile_ids()
-	if index < 0 or index >= ids.size():
-		return false
-	var item_id := str(ids[index])
-	return GameConfig.is_official_aircraft(item_id) if list == 0 else GameConfig.is_official_missile(item_id)
+	return _aircrafts_show_official
 
 
 func _aircrafts_view_rect(list: int) -> Rect2:
@@ -699,11 +723,25 @@ func _aircrafts_open_selected_config() -> void:
 
 
 func _aircrafts_open_config(list: int, index: int) -> void:
-	var ids: Array = GameConfig.get_aircraft_ids() if list == 0 else GameConfig.get_missile_ids()
+	var ids: Array = _aircrafts_ids(list)
 	if index < 0 or index >= ids.size():
 		return
 	_play_menu_click()
-	_enter_config_page(list, str(ids[index]))
+	_enter_config_page(list, str(ids[index]), _aircrafts_show_official)
+
+
+func _aircrafts_toggle_page() -> void:
+	_aircrafts_show_official = not _aircrafts_show_official
+	_aircrafts_dragging_list = -1
+	_aircrafts_press_list = -1
+	_aircrafts_press_index = -1
+	_aircrafts_drag_moved = false
+	for list in range(2):
+		var count := _aircrafts_item_count(list)
+		_aircrafts_selected[list] = clampi(_aircrafts_selected[list], 0, maxi(count - 1, 0))
+		_aircrafts_scrolls[list] = clampf(_aircrafts_scrolls[list], 0.0, _aircrafts_max_scroll(list))
+	_play_menu_click()
+	queue_redraw()
 
 
 func _gui_input_aircrafts(event: InputEvent) -> void:
@@ -720,8 +758,10 @@ func _gui_input_aircrafts(event: InputEvent) -> void:
 					queue_redraw()
 			return
 		var back_hover := AIRCRAFTS_BACK_RECT.has_point(event.position)
-		if back_hover != _aircrafts_back_hover:
+		var switch_hover := AIRCRAFTS_SWITCH_RECT.has_point(event.position)
+		if back_hover != _aircrafts_back_hover or switch_hover != _aircrafts_switch_hover:
 			_aircrafts_back_hover = back_hover
+			_aircrafts_switch_hover = switch_hover
 			queue_redraw()
 		return
 	if not (event is InputEventMouseButton):
@@ -731,6 +771,10 @@ func _gui_input_aircrafts(event: InputEvent) -> void:
 			if AIRCRAFTS_BACK_RECT.has_point(event.position):
 				_play_menu_click()
 				_return_to_main()
+				get_viewport().set_input_as_handled()
+				return
+			if AIRCRAFTS_SWITCH_RECT.has_point(event.position):
+				_aircrafts_toggle_page()
 				get_viewport().set_input_as_handled()
 				return
 			var list := _aircrafts_list_at(event.position)
@@ -747,6 +791,7 @@ func _gui_input_aircrafts(event: InputEvent) -> void:
 			_aircrafts_drag_start_y = float(event.position.y)
 			_aircrafts_drag_start_scroll = _aircrafts_scrolls[list]
 			_aircrafts_back_hover = false
+			_aircrafts_switch_hover = false
 			queue_redraw()
 			get_viewport().set_input_as_handled()
 		elif _aircrafts_dragging_list >= 0:
@@ -810,12 +855,16 @@ func _hide_config_editor() -> void:
 	_config_dragging = false
 
 
-func _enter_config_page(list: int, item_id: String) -> void:
+func _enter_config_page(list: int, item_id: String, source_official: bool = false) -> void:
 	_hide_config_editor()
-	var item: Dictionary = GameConfig.get_aircraft(item_id) if list == 0 else GameConfig.get_missile(item_id)
+	var item: Dictionary
+	if source_official:
+		item = GameConfig.get_official_aircraft(item_id) if list == 0 else GameConfig.get_official_missile(item_id)
+	else:
+		item = GameConfig.get_aircraft(item_id) if list == 0 else GameConfig.get_missile(item_id)
 	_config_list = list
 	_config_item_id = item_id
-	_config_official = GameConfig.is_official_aircraft(item_id) if list == 0 else GameConfig.is_official_missile(item_id)
+	_config_official = source_official or (GameConfig.is_official_aircraft(item_id) if list == 0 else GameConfig.is_official_missile(item_id))
 	_config_entries = ConfigEditor.build_entries(list, item)
 	_config_selected_index = 0
 	_config_scroll = 0.0
@@ -1027,7 +1076,15 @@ func _config_copy_official_to_custom() -> void:
 		queue_redraw()
 		return
 	var new_id := str(result.get("id", ""))
-	_enter_config_page(_config_list, new_id)
+	_enter_config_page(_config_list, new_id, false)
+	_aircrafts_show_official = false
+	var list := _config_list
+	var ids: Array = _aircrafts_ids(list)
+	var new_index := ids.find(new_id)
+	if new_index >= 0:
+		_aircrafts_focus_list = list
+		_aircrafts_selected[list] = new_index
+		_aircrafts_ensure_visible(list, new_index)
 	_config_status_text = "CUSTOM COPY CREATED - EDIT AND APPLY"
 	_config_status_error = false
 	queue_redraw()
@@ -1786,6 +1843,11 @@ func _draw_aircrafts_page() -> void:
 	if _aircrafts_back_hover:
 		_draw_text(">", Vector2(465.0, 1292.0), 7.0, white)
 	_draw_text("BACK", Vector2(535.0, 1292.0), 7.0, white if _aircrafts_back_hover else light)
+	var page_name := "OFFICIAL" if _aircrafts_show_official else "CUSTOM"
+	var page_color := Color(0.72, 0.90, 0.78, 1.0) if _aircrafts_show_official else Color(1.0, 0.77, 0.42, 1.0)
+	_draw_text("PAGE  /  " + page_name, Vector2(1060.0, 1307.0), 3.0, page_color)
+	var switch_label := "< SHOW CUSTOM" if _aircrafts_show_official else "SHOW OFFICIAL >"
+	_draw_config_button(AIRCRAFTS_SWITCH_RECT, switch_label, _aircrafts_switch_hover, light)
 
 
 func _draw_config_text_right(text: String, right_x: float, y: float, pixel_scale: float, color: Color) -> void:
