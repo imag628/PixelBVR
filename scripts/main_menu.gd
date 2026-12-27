@@ -78,8 +78,11 @@ const AIRCRAFTS_ITEM_H := 128.0
 const AIRCRAFTS_ITEM_GAP := 24.0
 const AIRCRAFTS_ITEM_STRIDE := AIRCRAFTS_ITEM_H + AIRCRAFTS_ITEM_GAP
 const AIRCRAFTS_NAME_PAD_X := 44.0
-const AIRCRAFTS_BADGE_SCALE := 3.0
-const AIRCRAFTS_BADGE_GAP := 36.0
+const AIRCRAFTS_ACTION_W := 156.0
+const AIRCRAFTS_ACTION_H := 56.0
+const AIRCRAFTS_ACTION_GAP := 16.0
+const AIRCRAFTS_ACTION_INSET_X := 28.0
+const AIRCRAFTS_ACTION_NAME_GAP := 24.0
 const AIRCRAFTS_WHEEL_STEP := 110.0
 const AIRCRAFTS_BACK_RECT := Rect2(440.0, 1268.0, 520.0, 88.0)
 const AIRCRAFTS_SWITCH_RECT := Rect2(2050.0, 1272.0, 430.0, 88.0)
@@ -171,6 +174,11 @@ var _aircrafts_drag_moved: bool = false
 var _aircrafts_back_hover: bool = false
 var _aircrafts_switch_hover: bool = false
 var _aircrafts_show_official: bool = false
+var _aircrafts_action_hover: String = ""
+var _aircrafts_action_hover_list: int = -1
+var _aircrafts_action_hover_index: int = -1
+var _aircrafts_pending_delete_list: int = -1
+var _aircrafts_pending_delete_id: String = ""
 var _config_list: int = 0
 var _config_item_id: String = ""
 var _config_official: bool = false
@@ -409,8 +417,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				_config_select_index(_config_entries.size() - 1)
 			elif key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_SPACE:
 				_config_activate_selected()
-			elif key == KEY_C and _config_official:
-				_config_copy_official_to_custom()
 			get_viewport().set_input_as_handled()
 			return
 		if _page == Page.SOLO:
@@ -589,6 +595,8 @@ func _enter_aircrafts_page() -> void:
 	_aircrafts_press_list = -1
 	_aircrafts_press_index = -1
 	_aircrafts_drag_moved = false
+	_aircrafts_reset_action_hover()
+	_aircrafts_reset_pending_delete()
 	_hide_config_editor()
 	for list in range(2):
 		var count := _aircrafts_item_count(list)
@@ -634,10 +642,6 @@ func _aircrafts_display_name(list: int, index: int) -> String:
 	if display_name.is_empty():
 		return item_id
 	return display_name
-
-
-func _aircrafts_is_official(list: int, index: int) -> bool:
-	return _aircrafts_show_official
 
 
 func _aircrafts_view_rect(list: int) -> Rect2:
@@ -704,6 +708,8 @@ func _aircrafts_move_selection(direction: int) -> void:
 		return
 	_aircrafts_selected[list] = new_index
 	_aircrafts_ensure_visible(list, new_index)
+	_aircrafts_reset_action_hover()
+	_aircrafts_reset_pending_delete()
 	_play_menu_click()
 	queue_redraw()
 
@@ -713,6 +719,8 @@ func _aircrafts_switch_list(direction: int) -> void:
 	if new_list == _aircrafts_focus_list:
 		return
 	_aircrafts_focus_list = new_list
+	_aircrafts_reset_action_hover()
+	_aircrafts_reset_pending_delete()
 	_play_menu_click()
 	queue_redraw()
 
@@ -726,6 +734,8 @@ func _aircrafts_open_config(list: int, index: int) -> void:
 	var ids: Array = _aircrafts_ids(list)
 	if index < 0 or index >= ids.size():
 		return
+	_aircrafts_reset_action_hover()
+	_aircrafts_reset_pending_delete()
 	_play_menu_click()
 	_enter_config_page(list, str(ids[index]), _aircrafts_show_official)
 
@@ -736,10 +746,125 @@ func _aircrafts_toggle_page() -> void:
 	_aircrafts_press_list = -1
 	_aircrafts_press_index = -1
 	_aircrafts_drag_moved = false
+	_aircrafts_reset_action_hover()
+	_aircrafts_reset_pending_delete()
 	for list in range(2):
 		var count := _aircrafts_item_count(list)
 		_aircrafts_selected[list] = clampi(_aircrafts_selected[list], 0, maxi(count - 1, 0))
 		_aircrafts_scrolls[list] = clampf(_aircrafts_scrolls[list], 0.0, _aircrafts_max_scroll(list))
+	_play_menu_click()
+	queue_redraw()
+
+
+func _aircrafts_reset_pending_delete() -> void:
+	_aircrafts_pending_delete_list = -1
+	_aircrafts_pending_delete_id = ""
+
+
+func _aircrafts_reset_action_hover() -> void:
+	_aircrafts_action_hover = ""
+	_aircrafts_action_hover_list = -1
+	_aircrafts_action_hover_index = -1
+
+
+func _aircrafts_action_rects(list: int, index: int) -> Dictionary:
+	var result: Dictionary = {}
+	if list != _aircrafts_focus_list or index < 0 or index != _aircrafts_selected[list]:
+		return result
+	var rect := _aircrafts_item_rect(list, index)
+	var y := rect.position.y + (rect.size.y - AIRCRAFTS_ACTION_H) * 0.5
+	var right := rect.end.x - AIRCRAFTS_ACTION_INSET_X
+	result["copy"] = Rect2(right - AIRCRAFTS_ACTION_W, y, AIRCRAFTS_ACTION_W, AIRCRAFTS_ACTION_H)
+	if not _aircrafts_show_official:
+		result["delete"] = Rect2(right - AIRCRAFTS_ACTION_W * 2.0 - AIRCRAFTS_ACTION_GAP, y, AIRCRAFTS_ACTION_W, AIRCRAFTS_ACTION_H)
+	return result
+
+
+func _aircrafts_action_at(list: int, position: Vector2) -> String:
+	if list < 0 or list > 1:
+		return ""
+	var rects := _aircrafts_action_rects(list, _aircrafts_selected[list])
+	for action in rects.keys():
+		if (rects[action] as Rect2).has_point(position):
+			return str(action)
+	return ""
+
+
+func _aircrafts_update_hover_selection(position: Vector2) -> void:
+	var list := _aircrafts_list_at(position)
+	if list < 0:
+		if _aircrafts_action_hover_list != -1 or not _aircrafts_action_hover.is_empty():
+			_aircrafts_reset_action_hover()
+			queue_redraw()
+		return
+	var index := _aircrafts_item_at(list, position)
+	var changed := false
+	if index >= 0 and (_aircrafts_focus_list != list or _aircrafts_selected[list] != index):
+		_aircrafts_focus_list = list
+		_aircrafts_selected[list] = index
+		_aircrafts_reset_pending_delete()
+		changed = true
+	var action := _aircrafts_action_at(list, position) if index >= 0 else ""
+	var action_list := list if not action.is_empty() else -1
+	var action_index := index if not action.is_empty() else -1
+	if (
+		action != _aircrafts_action_hover
+		or action_list != _aircrafts_action_hover_list
+		or action_index != _aircrafts_action_hover_index
+	):
+		_aircrafts_action_hover = action
+		_aircrafts_action_hover_list = action_list
+		_aircrafts_action_hover_index = action_index
+		changed = true
+	if changed:
+		queue_redraw()
+
+
+func _after_custom_copy_created(list: int, new_id: String) -> void:
+	_enter_config_page(list, new_id, false)
+	_aircrafts_show_official = false
+	_aircrafts_reset_pending_delete()
+	_aircrafts_reset_action_hover()
+	var ids: Array = _aircrafts_ids(list)
+	var new_index := ids.find(new_id)
+	if new_index >= 0:
+		_aircrafts_focus_list = list
+		_aircrafts_selected[list] = new_index
+		_aircrafts_ensure_visible(list, new_index)
+	_config_status_text = "CUSTOM COPY CREATED - EDIT AND APPLY"
+	_config_status_error = false
+	queue_redraw()
+
+
+func _aircrafts_copy_entry(list: int, item_id: String) -> void:
+	var result := ConfigEditor.copy_official_as_custom(list, item_id) if _aircrafts_show_official else ConfigEditor.copy_custom_as_custom(list, item_id)
+	if not bool(result.get("ok", false)):
+		return
+	_after_custom_copy_created(list, str(result.get("id", "")))
+
+
+func _aircrafts_handle_action(list: int, index: int, action: String) -> void:
+	var ids: Array = _aircrafts_ids(list)
+	if index < 0 or index >= ids.size():
+		return
+	var item_id := str(ids[index])
+	if action == "copy":
+		_aircrafts_copy_entry(list, item_id)
+		return
+	if action != "delete" or _aircrafts_show_official:
+		return
+	if _aircrafts_pending_delete_list == list and _aircrafts_pending_delete_id == item_id:
+		_aircrafts_reset_pending_delete()
+		var result := ConfigEditor.delete_custom_entry(list, item_id)
+		if bool(result.get("ok", false)):
+			var count := _aircrafts_item_count(list)
+			_aircrafts_selected[list] = clampi(_aircrafts_selected[list], 0, maxi(count - 1, 0))
+			_aircrafts_scrolls[list] = clampf(_aircrafts_scrolls[list], 0.0, _aircrafts_max_scroll(list))
+			_aircrafts_reset_action_hover()
+		queue_redraw()
+		return
+	_aircrafts_pending_delete_list = list
+	_aircrafts_pending_delete_id = item_id
 	_play_menu_click()
 	queue_redraw()
 
@@ -757,6 +882,7 @@ func _gui_input_aircrafts(event: InputEvent) -> void:
 					_aircrafts_scrolls[list] = next_scroll
 					queue_redraw()
 			return
+		_aircrafts_update_hover_selection(event.position)
 		var back_hover := AIRCRAFTS_BACK_RECT.has_point(event.position)
 		var switch_hover := AIRCRAFTS_SWITCH_RECT.has_point(event.position)
 		if back_hover != _aircrafts_back_hover or switch_hover != _aircrafts_switch_hover:
@@ -780,10 +906,19 @@ func _gui_input_aircrafts(event: InputEvent) -> void:
 			var list := _aircrafts_list_at(event.position)
 			if list < 0:
 				return
-			_aircrafts_focus_list = list
 			var clicked := _aircrafts_item_at(list, event.position)
+			if clicked >= 0 and clicked == _aircrafts_selected[list]:
+				var action := _aircrafts_action_at(list, event.position)
+				if not action.is_empty():
+					_aircrafts_handle_action(list, clicked, action)
+					get_viewport().set_input_as_handled()
+					return
+			_aircrafts_focus_list = list
 			if clicked >= 0 and clicked != _aircrafts_selected[list]:
 				_aircrafts_selected[list] = clicked
+				_aircrafts_reset_pending_delete()
+			_aircrafts_reset_pending_delete()
+			_aircrafts_reset_action_hover()
 			_aircrafts_dragging_list = list
 			_aircrafts_press_list = list
 			_aircrafts_press_index = clicked
@@ -1739,17 +1874,15 @@ func _draw_keybindings_page() -> void:
 
 func _draw_aircrafts_name(list: int, index: int, rect: Rect2, color: Color) -> void:
 	var text := _aircrafts_display_name(list, index)
-	var x := rect.position.x + AIRCRAFTS_NAME_PAD_X
-	var official := _aircrafts_is_official(list, index)
-	var badge_text := "OFFICIAL" if official else "CUSTOM"
-	var badge_width := UiFont.text_width(badge_text, AIRCRAFTS_BADGE_SCALE)
-	var badge_x := rect.end.x - AIRCRAFTS_NAME_PAD_X - badge_width
-	var badge_y := rect.position.y + (rect.size.y - UiFont.pixel_height(AIRCRAFTS_BADGE_SCALE)) * 0.5
-	var badge_color := Color(0.72, 0.90, 0.78, 1.0) if official else Color(1.0, 0.77, 0.42, 1.0)
-	UiFont.draw_top_left(self, badge_text, Vector2(badge_x, badge_y), AIRCRAFTS_BADGE_SCALE, badge_color)
 	if text.is_empty():
 		return
-	var available_width := badge_x - x - AIRCRAFTS_BADGE_GAP
+	var x := rect.position.x + AIRCRAFTS_NAME_PAD_X
+	var right_reserve := 0.0
+	if list == _aircrafts_focus_list and index == _aircrafts_selected[list]:
+		right_reserve = AIRCRAFTS_ACTION_INSET_X + AIRCRAFTS_ACTION_NAME_GAP + AIRCRAFTS_ACTION_W
+		if not _aircrafts_show_official:
+			right_reserve += AIRCRAFTS_ACTION_W + AIRCRAFTS_ACTION_GAP
+	var available_width := rect.size.x - AIRCRAFTS_NAME_PAD_X * 2.0 - right_reserve
 	# Fusion A+B: 8px Latin is primary, 10px Chinese switches in via fallback.
 	# Start at the approved menu/list size 40 (pixel_scale 8); shrink in small
 	# steps if a future configured name is too long for the remaining space.
@@ -1778,6 +1911,37 @@ func _draw_aircrafts_item_border(rect: Rect2, view: Rect2, color: Color, width: 
 		draw_line(Vector2(x0, y1), Vector2(x1, y1), color, width, false)
 
 
+func _draw_aircrafts_small_button(rect: Rect2, label: String, hovered: bool, danger: bool = false) -> void:
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var border := Color(0.45, 0.48, 0.54, 1.0)
+	var text_color := Color(0.72, 0.75, 0.80, 1.0)
+	if hovered:
+		draw_rect(rect, Color(0.10, 0.12, 0.15, 1.0), true)
+		border = white
+		text_color = white
+	if danger:
+		text_color = GamePalette.BRIGHT_RED if hovered else Color(0.90, 0.55, 0.55, 1.0)
+	draw_rect(rect, border, false, 2.0)
+	UiFont.draw_centered(self, label, rect.position + rect.size * 0.5, 2.6, text_color)
+
+
+func _draw_aircrafts_actions(list: int, index: int) -> void:
+	var rects := _aircrafts_action_rects(list, index)
+	if rects.is_empty():
+		return
+	var ids: Array = _aircrafts_ids(list)
+	var item_id := str(ids[index]) if index >= 0 and index < ids.size() else ""
+	var pending_delete := _aircrafts_pending_delete_list == list and _aircrafts_pending_delete_id == item_id
+	for action in ["delete", "copy"]:
+		if not rects.has(action):
+			continue
+		var label := "COPY"
+		if action == "delete":
+			label = "CONFIRM" if pending_delete else "DELETE"
+		var hovered: bool = _aircrafts_action_hover == action and _aircrafts_action_hover_list == list and _aircrafts_action_hover_index == index
+		_draw_aircrafts_small_button(rects[action], label, hovered, action == "delete")
+
+
 func _draw_aircrafts_item(list: int, index: int, view: Rect2) -> void:
 	var rect := _aircrafts_item_rect(list, index)
 	var visible_rect := rect.intersection(view)
@@ -1804,6 +1968,7 @@ func _draw_aircrafts_item(list: int, index: int, view: Rect2) -> void:
 	# scrolled rows keep their clipped frame/fill without spilling glyphs out.
 	if rect.position.y >= view.position.y - 0.01 and rect.end.y <= view.end.y + 0.01:
 		_draw_aircrafts_name(list, index, rect, white if selected else light)
+		_draw_aircrafts_actions(list, index)
 
 
 func _draw_aircrafts_scrollbar(list: int, view: Rect2) -> void:
@@ -1845,7 +2010,7 @@ func _draw_aircrafts_page() -> void:
 	_draw_text("BACK", Vector2(535.0, 1292.0), 7.0, white if _aircrafts_back_hover else light)
 	var page_name := "OFFICIAL" if _aircrafts_show_official else "CUSTOM"
 	var page_color := Color(0.72, 0.90, 0.78, 1.0) if _aircrafts_show_official else Color(1.0, 0.77, 0.42, 1.0)
-	_draw_text("PAGE  /  " + page_name, Vector2(1060.0, 1307.0), 3.0, page_color)
+	_draw_text("PAGE  /  " + page_name, Vector2(1060.0, 1316.0 - UiFont.pixel_height(4.0) * 0.5), 4.0, page_color)
 	var switch_label := "< SHOW CUSTOM" if _aircrafts_show_official else "SHOW OFFICIAL >"
 	_draw_config_button(AIRCRAFTS_SWITCH_RECT, switch_label, _aircrafts_switch_hover, light)
 

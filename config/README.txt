@@ -15,8 +15,9 @@ PixelBVR 手动修改 JSON 配置说明
 官方 / 自定义配置
 ------------------
 - 游戏内置 `official/aircraft.json` 与 `official/missiles.json` 是只读的官方预设，供官方联机/LAN规则使用；本地 `config/` 用于单机自由编辑。
-- Aircrafts 页面分成两页：进入时默认显示 CUSTOM（只列本地非官方条目），右下按钮（或 Tab 键）可切换到 OFFICIAL（只列内置官方条目）并切回；中下方显示当前页。每个条目右侧仍显示 OFFICIAL/CUSTOM 徽标。
-- 官方条目进入 CONFIG 后全部字段只读，右下按钮为 COPY AS CUSTOM：点击它（或在 CONFIG 页按 C）会复制为新的自定义条目并进入编辑；复制成功后自动回到 CUSTOM 页并选中新条目。
+- Aircrafts 页面分成两页：进入时默认显示 CUSTOM（只列本地非官方条目），右下按钮（或 Tab 键）可切换到 OFFICIAL（只列内置官方条目）并切回；中下方显示当前页。条目不再显示 OFFICIAL/CUSTOM 徽标。
+- 鼠标悬停在飞机/导弹框上会自动选中该框并让它成为当前焦点框；**只有当前焦点列中被选中的一个框**右端显示按钮：CUSTOM 页为 DELETE / COPY，OFFICIAL 页只有 COPY（鼠标悬停高亮也只作用于当前被指向的那个具体按钮）。DELETE 第一次点击会变成 CONFIRM，再点一次才真正删除自定义条目；COPY 会创建新自定义副本并进入编辑。
+- 官方条目进入 CONFIG 后全部字段只读，右下按钮为 COPY AS CUSTOM；点击后复制为新的自定义条目并进入编辑（CONFIG 页没有 C 快捷键）。复制成功后自动回到 CUSTOM 页并选中新条目。
 - 复制出的 ID 自动加 `_custom` 后缀（重名时递增 `_custom_2` 等），显示名自动追加 CUSTOM，写入本地 `config/`，原官方条目不受影响。
 - 自定义条目可正常编辑数值并点击 APPLY 保存。修改官方条目的战斗数值后，该本地条目会显示为 CUSTOM；仅修改 description / display_name / visual 不影响战斗数值判定，仍显示为官方。
 - 之后的 LAN / 官方联机只读取内置 official 数据，不会读取或信任本地自定义修改。

@@ -306,9 +306,26 @@ static func _entry_is_official(list: int, item_id: String) -> bool:
 ## local config file. Existing local entries and their user-edited descriptive
 ## fields are preserved. Returns {ok, id, message}.
 static func copy_official_as_custom(list: int, source_id: String) -> Dictionary:
-	var official_source := GameConfig.get_official_aircraft(source_id) if list == 0 else GameConfig.get_official_missile(source_id)
-	if official_source.is_empty():
-		return {"ok": false, "id": "", "message": "NOT AN OFFICIAL PRESET"}
+	return _copy_entry_as_custom(list, source_id, true)
+
+
+## Copies a local custom entry to a new custom entry. Returns {ok, id, message}.
+static func copy_custom_as_custom(list: int, source_id: String) -> Dictionary:
+	return _copy_entry_as_custom(list, source_id, false)
+
+
+static func _copy_entry_as_custom(list: int, source_id: String, from_official: bool) -> Dictionary:
+	var source_entry: Dictionary
+	if from_official:
+		source_entry = GameConfig.get_official_aircraft(source_id) if list == 0 else GameConfig.get_official_missile(source_id)
+		if source_entry.is_empty():
+			return {"ok": false, "id": "", "message": "NOT AN OFFICIAL PRESET"}
+	else:
+		source_entry = GameConfig.get_aircraft(source_id) if list == 0 else GameConfig.get_missile(source_id)
+		if source_entry.is_empty():
+			return {"ok": false, "id": "", "message": "CONFIG ENTRY NOT FOUND"}
+		if _entry_is_official(list, source_id):
+			return {"ok": false, "id": "", "message": "USE OFFICIAL COPY"}
 	var path := GameConfig.get_aircraft_path() if list == 0 else GameConfig.get_missile_path()
 	var original_text := FileAccess.get_file_as_string(path)
 	if original_text.is_empty():
@@ -325,17 +342,19 @@ static func copy_official_as_custom(list: int, source_id: String) -> Dictionary:
 	for raw_item in (items as Array):
 		if typeof(raw_item) == TYPE_DICTIONARY:
 			existing_ids[str((raw_item as Dictionary).get("id", ""))] = true
-	var new_id := source_id + "_custom"
+	var id_suffix := "_custom" if from_official else "_copy"
+	var name_suffix := " CUSTOM" if from_official else " COPY"
+	var new_id := source_id + id_suffix
 	var suffix := 2
 	while existing_ids.has(new_id) or _official_id_exists(list, new_id):
-		new_id = "%s_custom_%d" % [source_id, suffix]
+		new_id = "%s%s_%d" % [source_id, id_suffix, suffix]
 		suffix += 1
-	var new_entry := official_source.duplicate(true)
+	var new_entry := source_entry.duplicate(true)
 	new_entry["id"] = new_id
 	var display := str(new_entry.get("display_name", "")).strip_edges()
 	if display.is_empty():
 		display = source_id
-	new_entry["display_name"] = display + " CUSTOM"
+	new_entry["display_name"] = display + name_suffix
 	(items as Array).append(new_entry)
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
@@ -351,6 +370,50 @@ static func copy_official_as_custom(list: int, source_id: String) -> Dictionary:
 		GameConfig.reload()
 		return {"ok": false, "id": "", "message": "REJECTED BY CONFIG LOADER - RESTORED"}
 	return {"ok": true, "id": new_id, "message": "CUSTOM COPY CREATED"}
+
+
+## Deletes a local custom entry. Official presets (and local entries carrying an
+## official id) are refused. Returns {ok, message}.
+static func delete_custom_entry(list: int, item_id: String) -> Dictionary:
+	if _entry_is_official(list, item_id) or _official_id_exists(list, item_id):
+		return {"ok": false, "message": "OFFICIAL PRESET CANNOT BE DELETED"}
+	if item_id == (GameConfig.DEFAULT_AIRCRAFT_ID if list == 0 else GameConfig.DEFAULT_MISSILE_ID):
+		return {"ok": false, "message": "REQUIRED ENTRY CANNOT BE DELETED"}
+	var path := GameConfig.get_aircraft_path() if list == 0 else GameConfig.get_missile_path()
+	var original_text := FileAccess.get_file_as_string(path)
+	if original_text.is_empty():
+		return {"ok": false, "message": "CONFIG FILE UNREADABLE"}
+	var parsed: Variant = JSON.parse_string(original_text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {"ok": false, "message": "CONFIG FILE NOT JSON"}
+	var document := parsed as Dictionary
+	var collection_key := "aircraft" if list == 0 else "missiles"
+	var items: Variant = document.get(collection_key, null)
+	if typeof(items) != TYPE_ARRAY:
+		return {"ok": false, "message": "CONFIG ENTRY ARRAY MISSING"}
+	var found_index := -1
+	for i in range((items as Array).size()):
+		var raw_item: Variant = (items as Array)[i]
+		if typeof(raw_item) == TYPE_DICTIONARY and str((raw_item as Dictionary).get("id", "")) == item_id:
+			found_index = i
+			break
+	if found_index < 0:
+		return {"ok": false, "message": "CONFIG ENTRY NOT FOUND"}
+	(items as Array).remove_at(found_index)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return {"ok": false, "message": "CANNOT WRITE CONFIG"}
+	file.store_string(JSON.stringify(document, "\t", false, true) + "\n")
+	file.close()
+	GameConfig.reload()
+	if not GameConfig.get_errors().is_empty():
+		var restore := FileAccess.open(path, FileAccess.WRITE)
+		if restore != null:
+			restore.store_string(original_text)
+			restore.close()
+		GameConfig.reload()
+		return {"ok": false, "message": "REJECTED BY CONFIG LOADER - RESTORED"}
+	return {"ok": true, "message": "DELETED"}
 
 
 static func _official_id_exists(list: int, item_id: String) -> bool:
