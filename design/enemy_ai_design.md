@@ -1,6 +1,6 @@
 # 敌机 AI 设计文档 v0.2（脚本 AI 已实装，2026-12-25）
 
-> 状态：**2026-12-25 脚本敌机 AI 已实装**。第8–12节的难度、枪法、导弹战、格斗、防御与去抖/信息规则已落实到 `scripts/enemy_ai.gd`、`scripts/ai_math.gd`、`scripts/enemy_fighter.gd`、`scripts/enemy_cannon_manager.gd`；ExPower 目前用脚本参数，机器学习延后。**2026-12-27 更新：ExPower 预训练第一代从 FullSim 数值水平起步，下表 ExPower 的 0.4–0.6s/±6° 只是已废弃的占位值，不再作为起点或目标；详见 `design/expower_training_design.md`。** 最新数值以实际 config/代码为准。
+> 状态：**2026-12-25 脚本敌机 AI 已实装**。第8–12节的难度、枪法、导弹战、格斗、防御与去抖/信息规则已落实到 `scripts/enemy_ai.gd`、`scripts/ai_math.gd`、`scripts/enemy_fighter.gd`、`scripts/enemy_cannon_manager.gd`；ExPower 目前用脚本参数，机器学习延后。**2026-12-27 更新：ExPower 预训练第一代从 FullSim 数值水平起步，下表 ExPower 的 0.4–0.6s/±6° 只是已废弃的占位值，不再作为起点或目标；详见 `design/expower_training_design.md`。同日决定：机器学习训练开发暂缓，ExPower 保持当前脚本实现，后续再启动预训练。** 最新数值以实际 config/代码为准。
 
 ## 0. 已确认前提（来自对局设计）
 
