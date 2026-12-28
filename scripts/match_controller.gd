@@ -15,6 +15,7 @@ extends Control
 ## position, via the SubViewport camera transform). The
 ## target persists after release so the aircraft can finish turning to it.
 const TOUCH_TARGET_DEADZONE_PX := 24.0
+const DEBUG_VIEW_SCRIPT := preload("res://scripts/debug_view_controller.gd")
 
 @export var randomize_spawns: bool = true
 ## Local PvP owns its own PLAYER 1/2 WINS overlay; disable this single-player
@@ -118,6 +119,27 @@ func _ready() -> void:
 		add_child(result_controller)
 	if _is_ai_vs_ai_mode():
 		_attach_left_side_ai()
+	if (
+		GameSettings.debug_mode
+		and not has_meta("pvp_shared_world")
+		and _player != null
+	):
+		_setup_debug_view()
+
+
+func _setup_debug_view() -> void:
+	var world := get_node_or_null("BattleView/BattleViewport/World")
+	if world == null:
+		return
+	var camera := world.get_node_or_null("Camera2D") as Camera2D
+	var enemy := world.get_node_or_null("EnemyFighter") as Node2D
+	if camera == null or enemy == null:
+		return
+	var controller := DEBUG_VIEW_SCRIPT.new()
+	controller.name = "DebugViewController"
+	add_child(controller)
+	# One camera: own aircraft -> the other aircraft -> whole map -> own.
+	controller.call("setup", [camera], [_player, enemy], [[0], [1], [-1]], ["本机", "敌机"])
 
 
 func _is_ai_vs_ai_mode() -> bool:

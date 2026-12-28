@@ -1,18 +1,28 @@
 extends Control
 
-## PC-only local two-player Classic PvP. Two battle views share one local
-## authority: the left view runs both fighters; the right view is a snapshot
-## mirror for P2. The shared overlay owns pause and the 5 s delayed result.
+## PC-only local two-player Classic PvP.
+##
+## One shared battle world lives in the left view (P1 = PlayerFighter,
+## P2 = EnemyFighter + the two player-style weapon states). The right view is
+## a second camera/HUD shell sharing the same World2D: it has no second
+## simulation, no snapshot mirror and no pvp_local_link/bridge. P2's input is
+## applied directly to the shared P2 nodes by PvpP2Input.
 
 const BATTLE_SCENE := preload("res://scenes/main.tscn")
-const BRIDGE_SCRIPT := preload("res://scripts/pvp_battle_bridge.gd")
 const OVERLAY_SCRIPT := preload("res://scripts/pvp_overlay.gd")
+const P2_INPUT_SCRIPT := preload("res://scripts/pvp_p2_input.gd")
+const P2_TRACKER_SCRIPT := preload("res://scripts/target_tracker.gd")
+const P2_WEAPON_SCRIPT := preload("res://scripts/weapon_selection.gd")
+const DEBUG_VIEW_SCRIPT := preload("res://scripts/debug_view_controller.gd")
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
 const PLAYER_DEATH_DELAY_SECONDS := 5.0
 const MINIMAP_SIZE := Vector2(400.0, 400.0)
 const HUD_MARGIN := 28.0
 const HUD_STATUS_TOP := 446.0
+const WORLD_PATH := "BattleView/BattleViewport/World"
 const WORLD_MARKER_NAMES := ["RadarRangeIndicator", "RwrHud", "CannonReticleHud", "LockBearing"]
+const P2_KEEP_WORLD_NODES := ["RadarRangeIndicator", "RwrHud", "CannonReticleHud", "LockBearing", "Camera2D"]
+const P2_REMOVE_ROOT_NODES := ["BattleFeedback", "BattleAudio", "FlightWindAudio", "UiAudio", "HitchMonitor", "AIDebugHud", "PauseMenu", "DeathMenu"]
 
 @onready var _left_container: SubViewportContainer = $Left
 @onready var _right_container: SubViewportContainer = $Right
@@ -22,10 +32,17 @@ const WORLD_MARKER_NAMES := ["RadarRangeIndicator", "RwrHud", "CannonReticleHud"
 var _left_side: Control
 var _right_side: Control
 var _overlay: Control
-var _host_link: RefCounted
-var _client_link: RefCounted
+var _left_world: Node2D
+var _left_battle_view: SubViewport
 var _left_player: Node2D
 var _left_enemy: Node2D
+var _p2_tracker: Node
+var _p2_weapon_state: Node
+var _p2_input: Node
+var _right_touch: Control
+var _right_ui_shake: Node
+var _right_destroyed_notice: Node
+var _debug_view: Node
 var _input_map_backup: Dictionary = {}
 var _death_started: bool = false
 var _result_shown: bool = false
@@ -40,12 +57,13 @@ func _ready() -> void:
 	PvpConfig.load_bindings()
 	_input_map_backup = PvpConfig.apply_p1_to_input_map()
 	GameConfig.ai_vs_ai_mode = false
-	_host_link = load("res://scripts/pvp_local_link.gd").new()
-	_client_link = load("res://scripts/pvp_local_link.gd").new()
-	_host_link.set("is_host_side", true)
-	_client_link.set("is_host_side", false)
-	_host_link.set("peer", _client_link)
-	_client_link.set("peer", _host_link)
+	_create_overlay()
+	_build_shared_world()
+	_build_p2_view_shell()
+	_setup_debug_view()
+
+
+func _create_overlay() -> void:
 	_overlay = OVERLAY_SCRIPT.new()
 	_overlay.name = "PvpOverlay"
 	add_child(_overlay)
@@ -55,64 +73,173 @@ func _ready() -> void:
 	_overlay.connect("rematch_requested", Callable(self, "_on_rematch"))
 	_overlay.connect("change_aircraft_requested", Callable(self, "_on_change_aircraft"))
 	_overlay.connect("main_menu_requested", Callable(self, "_on_main_menu"))
-	_left_side = _create_side(0)
-	_left_viewport.add_child(_left_side)
-	_finish_side(0, _left_side, _host_link)
-	_right_side = _create_side(1)
-	_right_viewport.add_child(_right_side)
-	_finish_side(1, _right_side, _client_link)
-	_left_player = _left_side.get_node("BattleView/BattleViewport/World/PlayerFighter") as Node2D
-	_left_enemy = _left_side.get_node("BattleView/BattleViewport/World/EnemyFighter") as Node2D
-	var left_touch := _left_side.get_node_or_null("TouchControls")
-	if left_touch != null:
-		left_touch.set("external_pause_mode", true)
-		left_touch.connect("pause_requested", Callable(self, "_on_left_pause_requested"))
 
 
-func _create_side(side_index: int) -> Control:
+func _build_shared_world() -> void:
 	GameConfig.clear_runtime_aircraft_aliases()
 	GameConfig.ai_vs_ai_mode = false
-	if side_index == 0:
-		GameConfig.selected_player_aircraft_id = PvpConfig.p1_aircraft_id
-		GameConfig.selected_player_aircraft_official = PvpConfig.p1_aircraft_official
-		GameConfig.selected_ai_aircraft_id = PvpConfig.p2_aircraft_id
-		GameConfig.selected_ai_aircraft_official = PvpConfig.p2_aircraft_official
-	else:
-		GameConfig.selected_player_aircraft_id = PvpConfig.p2_aircraft_id
-		GameConfig.selected_player_aircraft_official = PvpConfig.p2_aircraft_official
-		GameConfig.selected_ai_aircraft_id = PvpConfig.p1_aircraft_id
-		GameConfig.selected_ai_aircraft_official = PvpConfig.p1_aircraft_official
+	GameConfig.selected_player_aircraft_id = PvpConfig.p1_aircraft_id
+	GameConfig.selected_player_aircraft_official = PvpConfig.p1_aircraft_official
+	GameConfig.selected_ai_aircraft_id = PvpConfig.p2_aircraft_id
+	GameConfig.selected_ai_aircraft_official = PvpConfig.p2_aircraft_official
+
 	var scene: Control = BATTLE_SCENE.instantiate()
 	scene.set("settlement_enabled", false)
-	var enemy := scene.get_node_or_null("BattleView/BattleViewport/World/EnemyFighter")
+	var enemy := scene.get_node_or_null(WORLD_PATH + "/EnemyFighter")
 	if enemy != null:
 		enemy.set("ai_enabled", false)
-	var touch := scene.get_node_or_null("TouchControls")
+	scene.set_meta("pvp_shared_world", true)
+	var touch := scene.get_node_or_null("TouchControls") as Control
 	if touch != null:
 		touch.set("pvp_compact_layout", true)
-		if side_index == 0:
-			touch.set("external_pause_mode", true)
-		else:
-			touch.set("network_input_mode", true)
-			touch.set("local_touch_state", true)
-			touch.set("show_pause_button", false)
-	return scene
+		touch.set("external_pause_mode", true)
+	_left_side = scene
+	_left_viewport.add_child(scene)
+	_left_battle_view = scene.get_node("BattleView/BattleViewport") as SubViewport
+	_left_world = scene.get_node(WORLD_PATH) as Node2D
+	_left_player = scene.get_node(WORLD_PATH + "/PlayerFighter") as Node2D
+	_left_enemy = scene.get_node(WORLD_PATH + "/EnemyFighter") as Node2D
+
+	# P2 HUD needs its own viewpoint tracker and weapon-selection state. They
+	# live in the one shared world, beside P1's existing TargetTracker and
+	# WeaponSelection.
+	_p2_tracker = P2_TRACKER_SCRIPT.new()
+	_p2_tracker.name = "P2TargetTracker"
+	_p2_tracker.set("player_path", NodePath("../EnemyFighter"))
+	_p2_tracker.set("enemy_path", NodePath("../PlayerFighter"))
+	_left_world.add_child(_p2_tracker)
+	_p2_weapon_state = P2_WEAPON_SCRIPT.new()
+	_p2_weapon_state.name = "P2WeaponSelection"
+	_p2_weapon_state.set("accept_input", false)
+	_left_world.add_child(_p2_weapon_state)
+
+	# Existing P1 world-space HUD nodes are shown only by the left camera.
+	_set_hud_layer(_left_world, 2)
+	# Camera2D has no per-camera 2D cull mask; a Viewport's canvas_cull_mask is
+	# the supported way to hide the other player's world-space HUD from this
+	# battle view. Both views still render the common world on layer 1.
+	_left_battle_view.canvas_cull_mask = 1 | 2
+
+	if touch != null:
+		touch.connect("pause_requested", Callable(self, "_on_left_pause_requested"))
+	if _left_player.has_signal("destroyed"):
+		_left_player.connect("destroyed", Callable(self, "_on_side_player_destroyed").bind(0))
+	if _left_enemy.has_signal("destroyed"):
+		_left_enemy.connect("destroyed", Callable(self, "_on_side_player_destroyed").bind(1))
+	_apply_pvp_layout(scene, 0)
 
 
-func _finish_side(side_index: int, scene: Control, channel: RefCounted) -> void:
-	var side_player := scene.get_node_or_null("BattleView/BattleViewport/World/PlayerFighter") as Node2D
-	if side_player != null and side_player.has_signal("destroyed"):
-		side_player.connect("destroyed", Callable(self, "_on_side_player_destroyed").bind(side_index))
-	var bridge: Node = BRIDGE_SCRIPT.new()
-	bridge.name = "PvpBattleBridge"
-	bridge.set("is_authority", side_index == 0)
-	bridge.set("_link", channel)
-	scene.add_child(bridge)
-	# Remove per-side single-player menus: the PvP root owns the shared overlay.
-	for menu_name in ["PauseMenu", "DeathMenu"]:
-		var menu := scene.get_node_or_null(menu_name)
-		if menu != null:
-			menu.queue_free()
+func _build_p2_view_shell() -> void:
+	# A main.tscn instance gives us the exact shipped P2 HUD layout. Strip its
+	# simulation and retarget every world reference to the shared left world;
+	# only its camera, HUD, input overlay and world-space HUD drawing remain.
+	var scene: Control = BATTLE_SCENE.instantiate()
+	scene.set_script(null)
+	var right_world := scene.get_node(WORLD_PATH) as Node2D
+	_retarget_p2_paths(scene, right_world)
+
+	for node_name in P2_REMOVE_ROOT_NODES:
+		var unwanted := scene.get_node_or_null(node_name)
+		if unwanted != null:
+			scene.remove_child(unwanted)
+			unwanted.free()
+	for child in right_world.get_children():
+		if not P2_KEEP_WORLD_NODES.has(str(child.name)):
+			right_world.remove_child(child)
+			child.free()
+	_set_hud_layer(right_world, 4)
+
+	var flight := scene.get_node_or_null("FlightReadout") as Control
+	if flight != null:
+		flight.set("chaff_owner", "ai")
+	var touch := scene.get_node_or_null("TouchControls") as Control
+	if touch != null:
+		touch.set("player_override", _left_enemy)
+		touch.set("network_input_mode", true)
+		touch.set("local_touch_state", true)
+		touch.set("show_pause_button", false)
+		touch.set("pvp_compact_layout", true)
+
+	var right_view := scene.get_node("BattleView/BattleViewport") as SubViewport
+	right_view.world_2d = _left_battle_view.world_2d
+	right_view.canvas_cull_mask = 1 | 4
+	_right_side = scene
+	_right_viewport.add_child(scene)
+	_apply_pvp_layout(scene, 1)
+	_right_touch = touch
+	_right_ui_shake = scene.get_node_or_null("UiShake")
+	_right_destroyed_notice = scene.get_node_or_null("DestroyedTargetNotice")
+	if _right_ui_shake != null and _left_enemy.has_signal("cannon_hit_taken"):
+		_left_enemy.connect("cannon_hit_taken", Callable(self, "_on_p2_cannon_hit_taken"))
+
+	_p2_input = P2_INPUT_SCRIPT.new()
+	_p2_input.name = "PvpP2Input"
+	_p2_input.call(
+		"setup",
+		_left_enemy,
+		_left_world.get_node_or_null("EnemyMissileManager"),
+		_left_world.get_node_or_null("EnemyCannonManager"),
+		_left_world.get_node_or_null("ChaffField"),
+		_p2_weapon_state,
+		_right_touch
+	)
+	add_child(_p2_input)
+	if _right_touch != null:
+		_right_touch.connect("network_action", Callable(_p2_input, "_on_touch_action"))
+
+
+func _set_hud_layer(world: Node, layer_mask: int) -> void:
+	for node_name in WORLD_MARKER_NAMES:
+		var marker := world.get_node_or_null(node_name) as CanvasItem
+		if marker != null:
+			marker.set("visibility_layer", layer_mask)
+
+
+func _retarget_p2_paths(scene: Control, right_world: Node2D) -> void:
+	var mapping := {
+		"PlayerFighter": _left_enemy,
+		"EnemyFighter": _left_player,
+		"MissileManager": _left_world.get_node("EnemyMissileManager"),
+		"EnemyMissileManager": _left_world.get_node("MissileManager"),
+		"CannonManager": _left_world.get_node("EnemyCannonManager"),
+		"EnemyCannonManager": _left_world.get_node("CannonManager"),
+		"TargetTracker": _p2_tracker,
+		"WeaponSelection": _p2_weapon_state,
+		"ChaffField": _left_world.get_node("ChaffField"),
+	}
+	var stack: Array[Node] = [scene]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		for child in node.get_children():
+			stack.append(child)
+		for property in node.get_property_list():
+			if int(property.get("type", -1)) != TYPE_NODE_PATH:
+				continue
+			if (int(property.get("usage", 0)) & PROPERTY_USAGE_STORAGE) == 0:
+				continue
+			var value = node.get(property["name"])
+			if typeof(value) != TYPE_NODE_PATH:
+				continue
+			var target := node.get_node_or_null(value)
+			if target == null:
+				continue
+			if target != right_world and not right_world.is_ancestor_of(target):
+				continue
+			var relative := String(right_world.get_path_to(target))
+			var parts := relative.split("/", true)
+			if parts.is_empty() or not mapping.has(parts[0]):
+				continue
+			var mapped: Node = mapping[parts[0]]
+			if mapped == null:
+				continue
+			if parts.size() > 1:
+				var suffix := "/".join(parts.slice(1))
+				mapped = mapped.get_node_or_null(suffix)
+			if mapped != null and mapped.is_inside_tree():
+				node.set(property["name"], NodePath(String(mapped.get_path())))
+
+
+func _apply_pvp_layout(scene: Control, side_index: int) -> void:
 	var flight := scene.get_node_or_null("FlightReadout") as Control
 	var minimap := scene.get_node_or_null("Minimap") as Control
 	if flight != null:
@@ -121,12 +248,27 @@ func _finish_side(side_index: int, scene: Control, channel: RefCounted) -> void:
 	if minimap != null:
 		minimap.size = MINIMAP_SIZE
 		minimap.position = Vector2(HUD_MARGIN, HUD_MARGIN) if side_index == 0 else Vector2(1280.0 - HUD_MARGIN - MINIMAP_SIZE.x, HUD_MARGIN)
-	if side_index == 1:
-		# Mirror only: no duplicate audio from the right view.
-		for audio_name in ["BattleAudio", "FlightWindAudio", "UiAudio"]:
-			var audio := scene.get_node_or_null(audio_name)
-			if audio != null:
-				audio.queue_free()
+
+
+func _setup_debug_view() -> void:
+	if not GameSettings.debug_mode:
+		return
+	var left_camera := _left_world.get_node_or_null("Camera2D") as Camera2D
+	var right_camera := _right_side.get_node_or_null(WORLD_PATH + "/Camera2D") as Camera2D
+	if left_camera == null or right_camera == null:
+		return
+	_debug_view = DEBUG_VIEW_SCRIPT.new()
+	_debug_view.name = "DebugViewController"
+	add_child(_debug_view)
+	# 0 = normal split (P1 left, P2 right); 1 = both cameras watch P1;
+	# 2 = both watch P2; 3 = both show the whole map; then wrap to normal.
+	_debug_view.call(
+		"setup",
+		[left_camera, right_camera],
+		[_left_player, _left_enemy],
+		[[0, 1], [0, 0], [1, 1], [-1, -1]],
+		["P1", "P2"]
+	)
 
 
 func _on_left_pause_requested() -> void:
@@ -222,13 +364,28 @@ func _on_side_player_destroyed(_world_position: Vector2, side_index: int) -> voi
 	var scene := _left_side if side_index == 0 else _right_side
 	if scene == null or not is_instance_valid(scene):
 		return
-	var world := scene.get_node_or_null("BattleView/BattleViewport/World")
+	var world := scene.get_node_or_null(WORLD_PATH)
 	if world == null:
 		return
 	for node_name in WORLD_MARKER_NAMES:
-		var marker := world.get_node_or_null(NodePath(node_name)) as CanvasItem
+		var marker := world.get_node_or_null(node_name) as CanvasItem
 		if marker != null:
 			marker.visible = false
+	# P2's view shell no longer owns a BattleFeedback node. Mirror its HUD
+	# feedback from the shared destruction events so the right half also shakes
+	# and shows TARGET DESTROYED when P2 destroys P1.
+	if side_index == 0:
+		if _right_ui_shake != null and is_instance_valid(_right_ui_shake):
+			_right_ui_shake.call("trigger_destruction")
+		if _right_destroyed_notice != null and is_instance_valid(_right_destroyed_notice):
+			_right_destroyed_notice.call("show_notice")
+	elif side_index == 1 and _right_ui_shake != null and is_instance_valid(_right_ui_shake):
+		_right_ui_shake.call("trigger_destruction")
+
+
+func _on_p2_cannon_hit_taken(_hit_position: Vector2) -> void:
+	if _right_ui_shake != null and is_instance_valid(_right_ui_shake):
+		_right_ui_shake.call("trigger_hit")
 
 
 func _exit_tree() -> void:

@@ -4,6 +4,7 @@ extends Node2D
 ## alive missile list to the minimap HUD.
 
 const MissileScript = preload("res://scripts/missile.gd")
+const DEBUG_MODE_NAMES := ["DATALINK", "STRAIGHT", "INS-SRCH", "ACTIVE", "NO LOCK"]
 
 signal missile_fired(missile: Node2D)
 
@@ -26,6 +27,14 @@ var _chaff_field: Node
 var _missiles: Array[Node2D] = []
 var _cooldown: float = 0.0
 var _missile_id: String = "aim_120d"
+## Compatibility for the shared-world PvP P2 HUD (EnemyMissileReadout). P2's
+## incoming missiles live in P1's normal MissileManager, so it must expose the
+## same read-only debug queries as EnemyMissileManager.
+var _last_missile: Node2D = null
+var _last_terminal_status: String = "NONE"
+var _has_last_launch: bool = false
+var _last_capability: float = 100.0
+var _last_quality: float = 1.0
 
 
 func _ready() -> void:
@@ -91,12 +100,20 @@ func _try_fire() -> bool:
 	)
 	missile.connect("finished", Callable(self, "_on_missile_finished").bind(missile))
 	_missiles.append(missile)
+	_last_missile = missile
+	_has_last_launch = true
+	_last_terminal_status = "ACTIVE"
+	_last_capability = float(missile.get("lock_capability"))
+	_last_quality = float(missile.get("quality_roll"))
 	_cooldown = GameConfig.MISSILE_LAUNCH_COOLDOWN_SECONDS
 	missile_fired.emit(missile)
 	return true
 
 
-func _on_missile_finished(_hit_target: bool, missile: Node2D) -> void:
+func _on_missile_finished(hit_target: bool, missile: Node2D) -> void:
+	if missile == _last_missile:
+		_last_terminal_status = "HIT" if hit_target else "ENDED"
+		_last_missile = null
 	var index := _missiles.find(missile)
 	if index >= 0:
 		_missiles.remove_at(index)
@@ -106,3 +123,42 @@ func _on_missile_finished(_hit_target: bool, missile: Node2D) -> void:
 
 func get_alive_missiles() -> Array[Node2D]:
 	return _missiles
+
+
+func get_active_radar_threats() -> Array[Node2D]:
+	var threats: Array[Node2D] = []
+	for missile in _missiles:
+		if is_instance_valid(missile) and bool(missile.call("is_active_radar_threat")):
+			threats.append(missile)
+	return threats
+
+
+func get_debug_status() -> String:
+	if _last_missile != null and is_instance_valid(_last_missile) and bool(_last_missile.get("alive")):
+		var mode := int(_last_missile.get("mode"))
+		if mode >= 0 and mode < DEBUG_MODE_NAMES.size():
+			return DEBUG_MODE_NAMES[mode]
+		return "UNKNOWN"
+	return _last_terminal_status
+
+
+func get_debug_lock_metrics() -> Dictionary:
+	var metrics := {
+		"valid": false,
+		"has_launch": _has_last_launch,
+		"capability": _last_capability,
+		"quality": _last_quality,
+	}
+	if _last_missile != null and is_instance_valid(_last_missile) and bool(_last_missile.get("alive")):
+		var live: Dictionary = _last_missile.call("get_lock_quality_metrics")
+		metrics["capability"] = float(live.get("capability", _last_capability))
+		metrics["quality"] = float(live.get("quality", _last_quality))
+		_last_capability = metrics["capability"]
+		_last_quality = metrics["quality"]
+		if bool(live.get("valid", false)):
+			metrics["valid"] = true
+			metrics["delta_v"] = live["delta_v"]
+			metrics["required_dv"] = live.get("required_dv", 0.0)
+			metrics["margin"] = live["margin"]
+			metrics["low_quality_time"] = live.get("low_quality_time", 0.0)
+	return metrics

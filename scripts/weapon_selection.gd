@@ -8,10 +8,14 @@ signal weapon_changed(weapon: int)
 enum Weapon { MISSILE, CANNON }
 
 var selected_weapon: int = Weapon.MISSILE
+## Local PvP P2 has its own selector in the shared world. Its input is read by
+## PvpP2Input from P2's keys/touch buttons, so it must not consume P1's
+## switch_weapon action.
+@export var accept_input: bool = true
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if get_tree().paused:
+	if get_tree().paused or not accept_input:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.is_action_pressed("switch_weapon"):
 		get_viewport().set_input_as_handled()

@@ -7,6 +7,9 @@ extends Node2D
 ## whose own active radar currently holds the player to the RWR HUD.
 
 signal enemy_missile_fired(missile: Node2D)
+## HUD compatibility for shared-world PvP: P2's UiShake listens for the same
+## missile_fired signal as the normal player missile manager.
+signal missile_fired(missile: Node2D)
 
 const MissileScript = preload("res://scripts/missile.gd")
 const DEBUG_MODE_NAMES := ["DATALINK", "STRAIGHT", "INS-SRCH", "ACTIVE", "NO LOCK"]
@@ -113,6 +116,7 @@ func _launch_missile(consume_ammo: bool) -> bool:
 	_last_capability = float(missile.get("lock_capability"))
 	_last_quality = float(missile.get("quality_roll"))
 	enemy_missile_fired.emit(missile)
+	missile_fired.emit(missile)
 	return true
 
 

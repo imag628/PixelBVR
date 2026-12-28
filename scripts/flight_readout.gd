@@ -7,6 +7,9 @@ extends Control
 @export var weapon_state_path: NodePath
 @export var cannon_manager_path: NodePath
 @export var chaff_field_path: NodePath
+## Shared-world local PvP gives P2 its own HUD instance pointing at the same
+## ChaffField. The ChaffField stores P1 as "player" and P2 as "ai".
+@export var chaff_owner: String = "player"
 @export var pixel_scale: float = 5.0
 
 var _player: Node
@@ -130,7 +133,7 @@ func _draw() -> void:
 func get_chaff_text() -> String:
 	var remaining := 0
 	if _chaff_field != null and is_instance_valid(_chaff_field):
-		remaining = int(_chaff_field.call("get_remaining_charges", "player"))
+		remaining = int(_chaff_field.call("get_remaining_charges", chaff_owner))
 	return "CHF   %d" % remaining
 
 

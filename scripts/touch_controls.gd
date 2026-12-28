@@ -90,6 +90,10 @@ var local_touch_state: bool = false
 var local_throttle_up: bool = false
 var local_throttle_down: bool = false
 var local_fire_held: bool = false
+## Shared-world PvP: a view shell has no local world nodes of its own. Set this
+## before the node enters the tree to point steering/activity checks at P2 in
+## the single shared battle world.
+var player_override: Node2D = null
 ## Local PvP: only the left half shows the shared pause button.
 var show_pause_button: bool = true
 ## Local PvP: emit pause_requested so the PvP root opens the shared overlay.
@@ -107,7 +111,10 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var root := get_parent()
-	_player = root.get_node_or_null("BattleView/BattleViewport/World/PlayerFighter") as Node2D
+	if player_override != null and is_instance_valid(player_override):
+		_player = player_override
+	else:
+		_player = root.get_node_or_null("BattleView/BattleViewport/World/PlayerFighter") as Node2D
 	_battle_view = root.get_node_or_null("BattleView") as Control
 	_chaff_field = root.get_node_or_null("BattleView/BattleViewport/World/ChaffField")
 	_weapon_selection = root.get_node_or_null("BattleView/BattleViewport/World/WeaponSelection")
@@ -144,7 +151,10 @@ func _is_active() -> bool:
 		return false
 	if _player == null or not bool(_player.get("alive")):
 		return false
-	if bool(_player.get("ai_controlled")):
+	# The shared-world P2 fighter is an EnemyFighter (ai_controlled=true) whose
+	# steering/throttle is fed by PvpP2Input; this view's touch controls must
+	# still remain active for that external player.
+	if player_override == null and bool(_player.get("ai_controlled")):
 		return false
 	return true
 

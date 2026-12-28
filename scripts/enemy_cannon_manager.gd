@@ -90,6 +90,21 @@ func get_ammo() -> int:
 	return ammo
 
 
+## HUD compatibility for the shared-world local PvP P2 view. Enemy and player
+## cannons use identical state field names; P2 owns an EnemyCannonManager.
+func get_cannon_state() -> Dictionary:
+	return {
+		"ammo": ammo,
+		"max_ammo": max_ammo,
+		"heat": heat,
+		"heat_capacity": heat_capacity,
+		"reload_remaining": reload_remaining,
+		"reloading": reload_remaining > 0.0,
+		"selected": false,
+		"bullet_count": _bullets.size(),
+	}
+
+
 func _physics_process(delta: float) -> void:
 	if _enemy == null or _player == null:
 		return
