@@ -1,3 +1,16 @@
+v0.20
+Solo → Classic → PVP：新增 PC 独占本地双人分屏模式；左右各 1280×1440 独立视角（世界北向上）、独立 HUD；P1/P2 同时游戏
+PVP 独立键位：P1 W/S/A/D + Space/F/E/R；P2 I/K/J/L + U/O/P/H；PVP KEY BINDINGS 可视化改键页，重复键/保留键拒绝，可恢复默认；独立 keybindings_pvp.cfg
+PVP 结算：一方死亡 5 秒后中央显示 PLAYER 1 WINS / PLAYER 2 WINS；REMATCH / CHANGE AIRCRAFT / MAIN MENU
+PVP 触屏双方各一套同朝向紧凑按钮（缩放 0.85）；小地图 400×400、状态栏靠外侧；只有左半屏右上角一个暂停键，Esc 也可开共享暂停
+LAN 1v1 完整可战斗：Host 权威运行双方飞行/导弹/机炮/箔条/装填/伤害/死亡；Client 上传输入并用快照渲染；LAN 协议版本 2
+LAN 输入名字：LAN 设置页先填 YOUR NAME（最多 16 字符，空名回退 HOST/CLIENT）；准备/大厅页显示双方名字，本地玩家带 (YOU)
+LAN 结算与重赛：胜方在敌机死亡 10 秒后显示 MISSION ACCOMPLISHED，败方显示 SPLASHED；LAN 任一方点击 REMATCH 由 Host 换新种子并让双方一起重开
+单机 Classic 1v1 / Quickstart：敌机死亡后等待 10 秒；期间玩家死亡进入 SPLASHED，否则显示双行 MISSION / ACCOMPLISHED 任务结算；按钮 REMATCH / MAIN MENU
+暂停 / 死亡 / 分屏暂停菜单中的 RESTART 全部改名为 REMATCH；单机暂停菜单为 RESUME / REMATCH / MAIN MENU
+PVP 暂停与结算淡入（0.18s / 0.55s）；结算/暂停按钮在淡入完成前不响应输入
+PC 触屏模式对普通新用户默认关闭；Android 仍默认开启；Android 隐藏 PVP / LAN
+PC 端告警环恢复原始大小（参考屏幕半径 200px）；Android 保持放大一倍（400px）
 v0.13
 Aircrafts 配置页分为 CUSTOM / OFFICIAL 两页，可在游戏内编辑本地飞机/导弹条目、COPY AS CUSTOM、创建/删除自定义条目
 新增官方配置可视化网页工具 tools/official_editor.html（开发工具，不随发布包附带）

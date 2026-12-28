@@ -1,4 +1,4 @@
-# Godot 4 import cache, editor state and export credentials
+﻿# Godot 4 import cache, editor state and export credentials
 .godot/
 
 # Exported builds and temporary files
@@ -13,6 +13,7 @@ libresprite-*.zip
 
 # Runtime-generated player files in the development checkout
 keybindings.cfg
+keybindings_pvp.cfg
 config/config_errors.txt
 
 # Local Python tooling caches

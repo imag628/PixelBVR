@@ -6,7 +6,7 @@ extends Control
 ## -> buttons become interactive. Same visual
 ## language as the pause menu (full-screen 65% black mask, white pixel
 ## typography, inverted selected button), with no window panel: a huge
-## SPLASHED heading sits directly on the mask, with RESTART / MAIN MENU lower down.
+## SPLASHED heading sits directly on the mask, with REMATCH / MAIN MENU lower down.
 ## The world keeps animating behind the mask
 ## so the death explosion can play, while the radar range dashes vanish with the
 ## explosion, the remaining non-frame battle HUD hides at fade start, and the
@@ -35,7 +35,7 @@ const GLYPHS := {
 }
 
 const TITLE := "SPLASHED"
-const BUTTON_LABELS := ["RESTART", "MAIN MENU"]
+const BUTTON_LABELS := ["REMATCH", "MAIN MENU"]
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
 const BUTTON_SIZE := Vector2(380.0, 64.0)
 const BUTTON_BORDER_PX := 2.0
@@ -223,14 +223,15 @@ func _activate(index: int) -> void:
 
 
 func _restart_game() -> void:
-	if LanNetwork.match_active():
-		return
 	_menu_open = false
 	visible = false
 	_state = State.HIDDEN
 	_state_time = 0.0
 	modulate.a = 1.0
 	set_process(false)
+	if LanNetwork.match_active():
+		LanNetwork.request_rematch()
+		return
 	get_tree().paused = false
 	call_deferred("_reload_scene")
 

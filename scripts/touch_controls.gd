@@ -1,6 +1,7 @@
 extends Control
 
 signal network_action(action: String)
+signal pause_requested
 
 ## On-screen floating controls for Touch Mode (Settings → TOUCH MODE).
 ## Multi-touch router:
@@ -43,6 +44,7 @@ const PAUSE_TOP_MARGIN := 56.0
 const PAUSE_RIGHT_MARGIN := 56.0
 ## Shared PC / Android touch layout scale (the tuned Android size).
 const ANDROID_LAYOUT_SCALE := 1.25
+const PVP_LAYOUT_SCALE := 0.85
 ## Pressed controls fade to this opacity; release returns smoothly to 1.0.
 const PRESSED_FADE_TARGET := 0.38
 const PRESSED_FADE_SPEED := 6.0
@@ -82,6 +84,18 @@ var _steer_touch_index: int = -1
 var _active: bool = false
 ## LAN client mode: weapon buttons are sent to the host instead of acting locally.
 var network_input_mode: bool = false
+## Local PvP P2: hold touch flags on this instance instead of the global
+## TouchInputState used by the authority/P1 fighter.
+var local_touch_state: bool = false
+var local_throttle_up: bool = false
+var local_throttle_down: bool = false
+var local_fire_held: bool = false
+## Local PvP: only the left half shows the shared pause button.
+var show_pause_button: bool = true
+## Local PvP: emit pause_requested so the PvP root opens the shared overlay.
+var external_pause_mode: bool = false
+## Local PvP uses a more compact button set to leave more battlefield visible.
+var pvp_compact_layout: bool = false
 ## per-button opacity multiplier, animated while pressed/released
 var _button_fades: Dictionary = {}
 ## Steering touch pointers: dictionaries with position, alpha, fading.
@@ -101,14 +115,26 @@ func _ready() -> void:
 	_pause_menu = root.get_node_or_null("PauseMenu") as Control
 	for button_id in BUTTON_IDS:
 		_button_fades[button_id] = 1.0
-	TouchInputState.reset()
+	if local_touch_state:
+		_reset_local_touch_state()
+	else:
+		TouchInputState.reset()
 	_active = _is_active()
 	visible = _active
 	set_process(true)
 
 
 func _exit_tree() -> void:
-	TouchInputState.reset()
+	if local_touch_state:
+		_reset_local_touch_state()
+	else:
+		TouchInputState.reset()
+
+
+func _reset_local_touch_state() -> void:
+	local_throttle_up = false
+	local_throttle_down = false
+	local_fire_held = false
 
 
 func _is_active() -> bool:
@@ -162,7 +188,10 @@ func _release_all() -> void:
 	_pointers.clear()
 	for button_id in BUTTON_IDS:
 		_button_fades[button_id] = 1.0
-	TouchInputState.reset()
+	if local_touch_state:
+		_reset_local_touch_state()
+	else:
+		TouchInputState.reset()
 	queue_redraw()
 
 
@@ -179,6 +208,8 @@ func _screen_rect() -> Rect2:
 
 
 func _layout_scale() -> float:
+	if pvp_compact_layout:
+		return PVP_LAYOUT_SCALE
 	return ANDROID_LAYOUT_SCALE
 
 
@@ -211,8 +242,9 @@ func _button_rects() -> Dictionary:
 		"chaff": Rect2(function_x, bottom - function_size.y * 3.0 - FUNCTION_GAP * 2.0, function_size.x, function_size.y),
 		"switch_weapon": Rect2(function_x, bottom - function_size.y * 2.0 - FUNCTION_GAP, function_size.x, function_size.y),
 		"reload": Rect2(function_x, bottom - function_size.y, function_size.x, function_size.y),
-		"pause": Rect2(rect.end.x - PAUSE_RIGHT_MARGIN - pause_size.x, rect.position.y + PAUSE_TOP_MARGIN, pause_size.x, pause_size.y),
 	}
+	if show_pause_button:
+		rects["pause"] = Rect2(rect.end.x - PAUSE_RIGHT_MARGIN - pause_size.x, rect.position.y + PAUSE_TOP_MARGIN, pause_size.x, pause_size.y)
 	# Extra CHAFF directly above FIRE (shared by PC and Android).
 	var fire := _fire_center()
 	rects["chaff_right"] = Rect2(
@@ -272,9 +304,14 @@ func _is_button_held(button_id: String) -> bool:
 
 
 func _update_held_states() -> void:
-	TouchInputState.throttle_up = _is_button_held("throttle_up")
-	TouchInputState.throttle_down = _is_button_held("throttle_down")
-	TouchInputState.fire_held = _is_button_held("fire")
+	if local_touch_state:
+		local_throttle_up = _is_button_held("throttle_up")
+		local_throttle_down = _is_button_held("throttle_down")
+		local_fire_held = _is_button_held("fire")
+	else:
+		TouchInputState.throttle_up = _is_button_held("throttle_up")
+		TouchInputState.throttle_down = _is_button_held("throttle_down")
+		TouchInputState.fire_held = _is_button_held("fire")
 
 
 func _input(event: InputEvent) -> void:
@@ -411,7 +448,9 @@ func _press_button(touch_index: int, button_id: String) -> void:
 			if _cannon_manager != null and _cannon_manager.has_method("request_manual_reload"):
 				_cannon_manager.call("request_manual_reload")
 		"pause":
-			if _pause_menu != null and _pause_menu.has_method("request_open_menu"):
+			if external_pause_mode:
+				pause_requested.emit()
+			elif _pause_menu != null and _pause_menu.has_method("request_open_menu"):
 				_pause_menu.call("request_open_menu")
 	queue_redraw()
 
@@ -466,7 +505,10 @@ func _draw() -> void:
 		var throttle_rect: Rect2 = rects[button_id]
 		var throttle_fade := _button_fade(button_id)
 		draw_style_box(_button_style(_is_button_held(button_id), throttle_fade, 40), throttle_rect)
-	for button_id in ["chaff", "switch_weapon", "reload", "pause"]:
+	var button_ids: Array = ["chaff", "switch_weapon", "reload"]
+	if show_pause_button:
+		button_ids.append("pause")
+	for button_id in button_ids:
 		var rect: Rect2 = rects[button_id]
 		var fade := _button_fade(button_id)
 		draw_style_box(_button_style(_is_button_held(button_id), fade, 34), rect)
@@ -479,7 +521,8 @@ func _draw() -> void:
 	_draw_centered_text("RELOAD", rects["reload"], 6.0 * scale, _with_alpha(WHITE, _button_fade("reload")))
 	if rects.has("chaff_right"):
 		_draw_centered_text("CHAFF", rects["chaff_right"], 6.0 * scale, _with_alpha(WHITE, _button_fade("chaff_right")))
-	_draw_pause_icon(rects["pause"], _button_fade("pause"))
+	if show_pause_button:
+		_draw_pause_icon(rects["pause"], _button_fade("pause"))
 	# Large transparent circular FIRE button.
 	var center := _fire_center()
 	var radius := _fire_radius()

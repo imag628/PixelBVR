@@ -23,7 +23,7 @@ const GLYPHS := {
 	"X": ["10001", "01010", "00100", "01010", "10001"],
 }
 
-const BUTTON_LABELS := ["RESUME", "RESTART", "MAIN MENU"]
+const BUTTON_LABELS := ["RESUME", "REMATCH", "MAIN MENU"]
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
 const WINDOW_SIZE := Vector2(560.0, 456.0)
 const WINDOW_BORDER_PX := 4.0
@@ -148,12 +148,13 @@ func _activate(index: int) -> void:
 
 
 func _restart_game() -> void:
-	if LanNetwork.match_active():
-		return
 	_menu_open = false
 	visible = false
 	if _ui_shake != null and _ui_shake.has_method("reset_offset"):
 		_ui_shake.call("reset_offset")
+	if LanNetwork.match_active():
+		LanNetwork.request_rematch()
+		return
 	get_tree().paused = false
 	call_deferred("_reload_scene")
 

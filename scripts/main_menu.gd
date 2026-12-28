@@ -37,7 +37,7 @@ const ITEMS := [
 	{"id": "exit", "label": "EXIT", "enabled": true},
 ]
 const DIFFICULTIES := ["ARCADE", "REALISTIC", "FULLSIM", "EXPOWER"]
-enum Page { MAIN, SOLO, SETTINGS, KEYS, DEBUG, AIRCRAFTS, CONFIG, SOLO_AIRCRAFT, LAN }
+enum Page { MAIN, SOLO, SETTINGS, KEYS, DEBUG, AIRCRAFTS, CONFIG, SOLO_AIRCRAFT, LAN, PVP, PVP_KEYS }
 
 const SOLO_LEFT_X := 485.0
 const SOLO_SUB_X := 535.0
@@ -49,10 +49,11 @@ const SOLO_DIFF_ARROW_X := 1370.0
 const SOLO_DIFF_LABEL_X := 1435.0
 const SOLO_DIFF_START_Y := 900.0
 const SOLO_DIFF_ROW_HEIGHT := 70.0
-const LAN_HOST_BTN := Rect2(485.0, 520.0, 760.0, 104.0)
-const LAN_IP_EDIT_RECT := Rect2(485.0, 765.0, 500.0, 78.0)
-const LAN_PORT_EDIT_RECT := Rect2(1010.0, 765.0, 235.0, 78.0)
-const LAN_JOIN_BTN := Rect2(485.0, 880.0, 760.0, 104.0)
+const LAN_NAME_EDIT_RECT := Rect2(485.0, 494.0, 760.0, 74.0)
+const LAN_HOST_BTN := Rect2(485.0, 590.0, 760.0, 94.0)
+const LAN_IP_EDIT_RECT := Rect2(485.0, 812.0, 500.0, 74.0)
+const LAN_PORT_EDIT_RECT := Rect2(1010.0, 812.0, 235.0, 74.0)
+const LAN_JOIN_BTN := Rect2(485.0, 920.0, 760.0, 94.0)
 const LAN_BACK_BTN := Rect2(440.0, 1110.0, 300.0, 70.0)
 const LAN_COL_LEFT_X := 485.0
 const LAN_COL_RIGHT_X := 1350.0
@@ -161,10 +162,19 @@ var _selected: int = 0
 var _page: int = Page.MAIN
 var _difficulty_index: int = 1
 var _solo_hover: String = ""
+var _pvp_hover: String = ""
+var _pvp_key_waiting_player: int = -1
+var _pvp_key_waiting_action: String = ""
+var _pvp_key_hover_player: int = -1
+var _pvp_key_hover_action: String = ""
+var _pvp_key_hover_reset: bool = false
+var _pvp_key_hover_back: bool = false
+var _pvp_key_error: String = ""
 var _lan_hover: String = ""
 var _lan_status: String = ""
 var _lan_ip_edit: LineEdit
 var _lan_port_edit: LineEdit
+var _lan_name_edit: LineEdit
 var _lan_ipv4_cache: Array[String] = []
 var _solo_pick_side: int = 0
 var _solo_pick_focus_list: int = 0
@@ -253,6 +263,10 @@ func _ready() -> void:
 	_create_lan_line_edits()
 	LanNetwork.state_changed.connect(_on_lan_state_changed)
 	LanNetwork.lobby_changed.connect(_on_lan_state_changed)
+	if PvpConfig.return_to_setup:
+		PvpConfig.return_to_setup = false
+		PvpConfig.ensure_selections()
+		_enter_pvp()
 
 
 func _process(delta: float) -> void:
@@ -328,6 +342,35 @@ func _unhandled_input(event: InputEvent) -> void:
 			GameSettings.debug_mode = not GameSettings.debug_mode
 			_play_menu_click()
 			queue_redraw()
+			get_viewport().set_input_as_handled()
+			return
+		if _page == Page.PVP:
+			if key == KEY_ESCAPE or key == KEY_BACKSPACE:
+				_enter_solo()
+			elif key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_SPACE:
+				_start_pvp()
+			get_viewport().set_input_as_handled()
+			return
+		if _page == Page.PVP_KEYS:
+			if not _pvp_key_waiting_action.is_empty():
+				if key == KEY_ESCAPE or physical_key == KEY_ESCAPE:
+					_pvp_key_waiting_action = ""
+					_pvp_key_waiting_player = -1
+					_pvp_key_error = ""
+					queue_redraw()
+				else:
+					var candidate := physical_key if physical_key != 0 else key
+					var error := PvpConfig.save_binding(_pvp_key_waiting_player, _pvp_key_waiting_action, candidate)
+					if error.is_empty():
+						_pvp_key_waiting_action = ""
+						_pvp_key_waiting_player = -1
+						_pvp_key_error = ""
+						_play_menu_click()
+					else:
+						_pvp_key_error = error
+					queue_redraw()
+			elif key == KEY_ESCAPE or key == KEY_BACKSPACE:
+				_return_to_pvp_setup()
 			get_viewport().set_input_as_handled()
 			return
 		if _page == Page.DEBUG:
@@ -505,6 +548,12 @@ func _gui_input(event: InputEvent) -> void:
 	if _page == Page.LAN:
 		_gui_input_lan(event)
 		return
+	if _page == Page.PVP:
+		_gui_input_pvp(event)
+		return
+	if _page == Page.PVP_KEYS:
+		_gui_input_pvp_keys(event)
+		return
 	if _page == Page.SOLO_AIRCRAFT:
 		_gui_input_solo_aircraft(event)
 		return
@@ -535,6 +584,8 @@ func _gui_input(event: InputEvent) -> void:
 				hover = "start"
 			elif hover == "" and _solo_back_rect().has_point(event.position):
 				hover = "back"
+			if hover == "" and not _is_android_early_layout() and _solo_pvp_rect().has_point(event.position):
+				hover = "pvp"
 			if hover != _solo_hover:
 				_solo_hover = hover
 				queue_redraw()
@@ -557,6 +608,11 @@ func _gui_input(event: InputEvent) -> void:
 			if Rect2(440.0, 600.0, 420.0, 72.0).has_point(event.position):
 				# The active 1V1 mode entry: already selected, feedback only.
 				_play_menu_click()
+				get_viewport().set_input_as_handled()
+				return
+			if not _is_android_early_layout() and _solo_pvp_rect().has_point(event.position):
+				_play_menu_click()
+				_enter_pvp()
 				get_viewport().set_input_as_handled()
 				return
 			for i in range(DIFFICULTIES.size()):
@@ -626,6 +682,16 @@ func _quit_after_click() -> void:
 func _enter_solo() -> void:
 	_page = Page.SOLO
 	_solo_hover = ""
+	_pvp_hover = ""
+	queue_redraw()
+
+
+func _enter_pvp() -> void:
+	if _is_android_early_layout():
+		return
+	PvpConfig.ensure_selections()
+	_page = Page.PVP
+	_pvp_hover = ""
 	queue_redraw()
 
 
@@ -633,6 +699,7 @@ func _return_to_main() -> void:
 	_page = Page.MAIN
 	_selected = 0
 	_solo_hover = ""
+	_pvp_hover = ""
 	_settings_dragging_volume = false
 	_waiting_binding = -1
 	_debug_focus = 0
@@ -1102,6 +1169,10 @@ func _make_lan_line_edit(edit_name: String, initial: String, max_length: int, re
 
 
 func _create_lan_line_edits() -> void:
+	_lan_name_edit = _make_lan_line_edit("LanNameEdit", LanNetwork.local_name, LanNetwork.MAX_NAME_LENGTH, LAN_NAME_EDIT_RECT)
+	_lan_name_edit.placeholder_text = "YOUR NAME"
+	_lan_name_edit.text_submitted.connect(_on_lan_line_submitted.bind(2))
+	add_child(_lan_name_edit)
 	_lan_ip_edit = _make_lan_line_edit("LanHostIpEdit", "127.0.0.1", 64, LAN_IP_EDIT_RECT)
 	_lan_ip_edit.placeholder_text = "127.0.0.1"
 	_lan_ip_edit.text_submitted.connect(_on_lan_line_submitted.bind(0))
@@ -1122,6 +1193,10 @@ func _sync_lan_edit_visibility() -> void:
 		_lan_port_edit.visible = show_setup
 		if not show_setup:
 			_lan_port_edit.release_focus()
+	if _lan_name_edit != null:
+		_lan_name_edit.visible = show_setup
+		if not show_setup:
+			_lan_name_edit.release_focus()
 
 
 func _on_lan_state_changed() -> void:
@@ -1785,6 +1860,47 @@ func _solo_back_rect() -> Rect2:
 	return Rect2(440.0, 1110.0, 300.0, 70.0)
 
 
+func _solo_pvp_rect() -> Rect2:
+	return Rect2(440.0, 688.0, 420.0, 64.0)
+
+
+func _pvp_p1_rect() -> Rect2:
+	return Rect2(485.0, 620.0, 720.0, 96.0)
+
+
+func _pvp_p2_rect() -> Rect2:
+	return Rect2(485.0, 790.0, 720.0, 96.0)
+
+
+func _pvp_keys_button_rect() -> Rect2:
+	return Rect2(485.0, 984.0, 520.0, 68.0)
+
+
+func _pvp_key_row_rect(player_index: int, action_index: int) -> Rect2:
+	var arrow_x := 250.0 if player_index == 0 else 1270.0
+	return Rect2(arrow_x - 30.0, 572.0 + float(action_index) * 70.0 - 16.0, 1020.0, 64.0)
+
+
+func _pvp_key_reset_rect() -> Rect2:
+	return Rect2(1380.0, 1160.0, 520.0, 70.0)
+
+
+func _pvp_key_back_rect() -> Rect2:
+	return Rect2(440.0, 1160.0, 300.0, 70.0)
+
+
+func _pvp_key_arrow_x(player_index: int) -> float:
+	return 250.0 if player_index == 0 else 1270.0
+
+
+func _pvp_key_label_x(player_index: int) -> float:
+	return 310.0 if player_index == 0 else 1330.0
+
+
+func _pvp_key_box_x(player_index: int) -> float:
+	return 850.0 if player_index == 0 else 1870.0
+
+
 func _solo_aircraft_rect(side: int) -> Rect2:
 	return Rect2(SOLO_RIGHT_X, 500.0 if side == 0 else 670.0, 900.0, 80.0)
 
@@ -1827,6 +1943,8 @@ func _solo_effective_selection_list(side: int) -> int:
 func _picker_current_id() -> String:
 	if _solo_pick_context == 2:
 		return LanNetwork.get_local_aircraft_id()
+	if _solo_pick_context == 3:
+		return PvpConfig.p1_aircraft_id if _solo_pick_side == 0 else PvpConfig.p2_aircraft_id
 	if _solo_pick_context == 1:
 		return _debug_left_aircraft_id if _solo_pick_side == 0 else _debug_right_aircraft_id
 	return _solo_current_id(_solo_pick_side)
@@ -1835,6 +1953,8 @@ func _picker_current_id() -> String:
 func _picker_current_official_flag() -> bool:
 	if _solo_pick_context == 2:
 		return true
+	if _solo_pick_context == 3:
+		return PvpConfig.p1_aircraft_official if _solo_pick_side == 0 else PvpConfig.p2_aircraft_official
 	if _solo_pick_context == 1:
 		return _debug_left_aircraft_official if _solo_pick_side == 0 else _debug_right_aircraft_official
 	return _solo_current_official_flag(_solo_pick_side)
@@ -1933,7 +2053,7 @@ func _solo_pick_ensure_visible(list: int, index: int) -> void:
 
 
 func _open_solo_aircraft_picker(side: int, context: int = 0) -> void:
-	_solo_pick_context = clampi(context, 0, 2)
+	_solo_pick_context = clampi(context, 0, 3)
 	_solo_pick_side = clampi(side, 0, 1)
 	_solo_pick_hover_list = -1
 	_solo_pick_hover_index = -1
@@ -1965,6 +2085,9 @@ func _close_solo_aircraft_picker() -> void:
 	if _solo_pick_context == 2:
 		_page = Page.LAN
 		_lan_hover = ""
+	elif _solo_pick_context == 3:
+		_page = Page.PVP
+		_pvp_hover = ""
 	elif _solo_pick_context == 1:
 		_page = Page.DEBUG
 		_debug_focus = 1 if _solo_pick_side == 0 else 3
@@ -2022,6 +2145,15 @@ func _choose_solo_aircraft(list: int, index: int) -> void:
 		_page = Page.LAN
 		_lan_hover = ""
 		_lan_status = ""
+	elif _solo_pick_context == 3:
+		if _solo_pick_side == 0:
+			PvpConfig.p1_aircraft_id = id
+			PvpConfig.p1_aircraft_official = list == 0
+		else:
+			PvpConfig.p2_aircraft_id = id
+			PvpConfig.p2_aircraft_official = list == 0
+		_page = Page.PVP
+		_pvp_hover = ""
 	elif _solo_pick_context == 1:
 		if _solo_pick_side == 0:
 			_debug_left_aircraft_id = id
@@ -2108,6 +2240,10 @@ func _draw() -> void:
 		_draw_text("DEBUG MODE ON", Vector2(VERSION_ORIGIN.x, VERSION_ORIGIN.y + 34.0), 3.0, Color(1.0, 0.72, 0.35, 1.0))
 	if _page == Page.SOLO:
 		_draw_solo_page()
+	elif _page == Page.PVP:
+		_draw_pvp_page()
+	elif _page == Page.PVP_KEYS:
+		_draw_pvp_keys_page()
 	elif _page == Page.LAN:
 		_draw_lan_page()
 	elif _page == Page.SOLO_AIRCRAFT:
@@ -2290,6 +2426,211 @@ func _draw_solo_aircraft_page() -> void:
 	_draw_text("BACK", Vector2(535.0, 1292.0), 7.0, white if _solo_pick_back_hover else light)
 
 
+func _pvp_aircraft_name(id: String, official: bool) -> String:
+	var entry: Dictionary = GameConfig.get_official_aircraft(id) if official else GameConfig.get_aircraft(id)
+	if entry.is_empty():
+		entry = GameConfig.get_aircraft(id) if official else GameConfig.get_official_aircraft(id)
+	var display := str(entry.get("display_name", "")).strip_edges()
+	return display if not display.is_empty() else (id if not id.is_empty() else "F-35A")
+
+
+func _start_pvp() -> void:
+	if _is_android_early_layout():
+		return
+	PvpConfig.ensure_selections()
+	get_tree().change_scene_to_file("res://scenes/pvp_main.tscn")
+
+
+func _gui_input_pvp(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var hover := ""
+		if _pvp_p1_rect().has_point(event.position):
+			hover = "p1"
+		elif _pvp_p2_rect().has_point(event.position):
+			hover = "p2"
+		elif _pvp_keys_button_rect().has_point(event.position):
+			hover = "keys"
+		elif _solo_start_rect().has_point(event.position):
+			hover = "start"
+		elif _solo_back_rect().has_point(event.position):
+			hover = "back"
+		if hover != _pvp_hover:
+			_pvp_hover = hover
+			queue_redraw()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if _pvp_p1_rect().has_point(event.position):
+			_play_menu_click()
+			_open_solo_aircraft_picker(0, 3)
+			get_viewport().set_input_as_handled()
+		elif _pvp_p2_rect().has_point(event.position):
+			_play_menu_click()
+			_open_solo_aircraft_picker(1, 3)
+			get_viewport().set_input_as_handled()
+		elif _pvp_keys_button_rect().has_point(event.position):
+			_play_menu_click()
+			_open_pvp_keys()
+			get_viewport().set_input_as_handled()
+		elif _solo_start_rect().has_point(event.position):
+			_play_menu_click()
+			_start_pvp()
+			get_viewport().set_input_as_handled()
+		elif _solo_back_rect().has_point(event.position):
+			_play_menu_click()
+			_enter_solo()
+			get_viewport().set_input_as_handled()
+
+
+func _draw_pvp_page() -> void:
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var light := Color(0.72, 0.75, 0.80, 1.0)
+	var dim := Color(0.45, 0.48, 0.54, 1.0)
+	var heading := Color(0.64, 0.70, 0.78, 1.0)
+	draw_line(Vector2(1280.0, 430.0), Vector2(1280.0, 1280.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
+	_draw_text("CLASSIC PVP", Vector2(485.0, 420.0), 8.0, white)
+	_draw_text("LOCAL TWO-PLAYER · SPLIT SCREEN · PC ONLY", Vector2(485.0, 510.0), 3.2, light)
+	_draw_text("PLAYER 1 AIRCRAFT", Vector2(485.0, 590.0), 4.5, heading)
+	_draw_lan_aircraft_card(_pvp_p1_rect(), _pvp_aircraft_name(PvpConfig.p1_aircraft_id, PvpConfig.p1_aircraft_official), true, _pvp_hover == "p1", white, light, dim)
+	_draw_text("PLAYER 2 AIRCRAFT", Vector2(485.0, 760.0), 4.5, heading)
+	_draw_lan_aircraft_card(_pvp_p2_rect(), _pvp_aircraft_name(PvpConfig.p2_aircraft_id, PvpConfig.p2_aircraft_official), true, _pvp_hover == "p2", white, light, dim)
+	_draw_text("INDEPENDENT P1 / P2 KEYBINDINGS", Vector2(485.0, 950.0), 3.2, light)
+	var keys_rect := _pvp_keys_button_rect()
+	var keys_hovered := _pvp_hover == "keys"
+	if keys_hovered:
+		draw_rect(keys_rect, Color(0.10, 0.12, 0.15, 1.0), true)
+	draw_rect(keys_rect, white if keys_hovered else Color(0.55, 0.59, 0.66, 1.0), false, 3.0)
+	var keys_label := "PVP KEY BINDINGS"
+	var keys_width := UiFont.text_width(keys_label, 4.0)
+	UiFont.draw_top_left(self, keys_label, keys_rect.position + Vector2((keys_rect.size.x - keys_width) * 0.5, (keys_rect.size.y - UiFont.pixel_height(4.0)) * 0.5), 4.0, white)
+	_draw_text("PLAYER 1", Vector2(1330.0, 520.0), 5.0, heading)
+	_draw_text("W/S  THROTTLE", Vector2(1360.0, 590.0), 4.0, white)
+	_draw_text("A/D  STEER", Vector2(1360.0, 650.0), 4.0, white)
+	_draw_text("SPACE  FIRE", Vector2(1360.0, 710.0), 4.0, white)
+	_draw_text("F  SWITCH   E  CHAFF   R  RELOAD", Vector2(1360.0, 770.0), 3.4, light)
+	_draw_text("PLAYER 2", Vector2(1330.0, 880.0), 5.0, heading)
+	_draw_text("I/K  THROTTLE", Vector2(1360.0, 950.0), 4.0, white)
+	_draw_text("J/L  STEER", Vector2(1360.0, 1010.0), 4.0, white)
+	_draw_text("U  FIRE", Vector2(1360.0, 1070.0), 4.0, white)
+	_draw_text("O  SWITCH   P  CHAFF   H  RELOAD", Vector2(1360.0, 1130.0), 3.4, light)
+	_draw_text("GLOBAL PAUSE: ESC OR LEFT-HALF PAUSE BUTTON", Vector2(485.0, 1200.0), 3.0, dim)
+	var start_rect := _solo_start_rect()
+	var start_hovered := _pvp_hover == "start"
+	if start_hovered:
+		draw_rect(start_rect, Color(0.10, 0.12, 0.15, 1.0), true)
+	draw_rect(start_rect, white, false, 3.0)
+	var start_width := UiFont.text_width("START", 8.0)
+	UiFont.draw_top_left(self, "START", start_rect.position + Vector2((start_rect.size.x - start_width) * 0.5, (start_rect.size.y - UiFont.pixel_height(8.0)) * 0.5), 8.0, white)
+	_draw_lan_back_label("BACK", _pvp_hover == "back", white, light)
+
+
+func _open_pvp_keys() -> void:
+	PvpConfig.load_bindings()
+	_page = Page.PVP_KEYS
+	_pvp_key_waiting_action = ""
+	_pvp_key_waiting_player = -1
+	_pvp_key_hover_player = -1
+	_pvp_key_hover_action = ""
+	_pvp_key_hover_reset = false
+	_pvp_key_hover_back = false
+	_pvp_key_error = ""
+	queue_redraw()
+
+
+func _return_to_pvp_setup() -> void:
+	_page = Page.PVP
+	_pvp_hover = ""
+	_pvp_key_waiting_action = ""
+	_pvp_key_waiting_player = -1
+	_pvp_key_error = ""
+	_pvp_key_hover_player = -1
+	_pvp_key_hover_action = ""
+	queue_redraw()
+
+
+func _pvp_key_hit(position: Vector2) -> Array:
+	for player_index in range(2):
+		for action_index in range(PvpConfig.ACTIONS.size()):
+			if _pvp_key_row_rect(player_index, action_index).has_point(position):
+				return [player_index, str(PvpConfig.ACTIONS[action_index])]
+	return []
+
+
+func _gui_input_pvp_keys(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var hit := _pvp_key_hit(event.position)
+		var hover_player: int = int(hit[0]) if not hit.is_empty() else -1
+		var hover_action: String = str(hit[1]) if not hit.is_empty() else ""
+		var hover_reset := _pvp_key_reset_rect().has_point(event.position)
+		var hover_back := _pvp_key_back_rect().has_point(event.position)
+		if hover_player != _pvp_key_hover_player or hover_action != _pvp_key_hover_action or hover_reset != _pvp_key_hover_reset or hover_back != _pvp_key_hover_back:
+			_pvp_key_hover_player = hover_player
+			_pvp_key_hover_action = hover_action
+			_pvp_key_hover_reset = hover_reset
+			_pvp_key_hover_back = hover_back
+			queue_redraw()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if _pvp_key_reset_rect().has_point(event.position):
+			_play_menu_click()
+			PvpConfig.reset_defaults()
+			_pvp_key_waiting_action = ""
+			_pvp_key_waiting_player = -1
+			_pvp_key_error = ""
+			queue_redraw()
+			get_viewport().set_input_as_handled()
+			return
+		if _pvp_key_back_rect().has_point(event.position):
+			_play_menu_click()
+			_return_to_pvp_setup()
+			get_viewport().set_input_as_handled()
+			return
+		var hit := _pvp_key_hit(event.position)
+		if not hit.is_empty():
+			_play_menu_click()
+			_pvp_key_waiting_player = int(hit[0])
+			_pvp_key_waiting_action = str(hit[1])
+			_pvp_key_error = ""
+			queue_redraw()
+			get_viewport().set_input_as_handled()
+
+
+func _draw_pvp_keys_page() -> void:
+	var white := Color(0.94, 0.94, 0.94, 1.0)
+	var light := Color(0.72, 0.75, 0.80, 1.0)
+	var heading := Color(0.64, 0.70, 0.78, 1.0)
+	_draw_text("KEY BINDINGS", Vector2(485.0, 430.0), 8.0, white)
+	for player_index in range(2):
+		_draw_text("PLAYER %d" % (player_index + 1), Vector2(_pvp_key_label_x(player_index), 500.0), 5.0, heading)
+		var keys := PvpConfig.bindings_for(player_index)
+		for action_index in range(PvpConfig.ACTIONS.size()):
+			var action := str(PvpConfig.ACTIONS[action_index])
+			var y := 572.0 + float(action_index) * 70.0
+			var waiting := _pvp_key_waiting_player == player_index and _pvp_key_waiting_action == action
+			var hovered := _pvp_key_hover_player == player_index and _pvp_key_hover_action == action
+			var focused := waiting or hovered
+			if focused:
+				_draw_text(">", Vector2(_pvp_key_arrow_x(player_index), y), 6.0, white)
+			var label := str(PvpConfig.ACTION_LABELS.get(action, action))
+			_draw_text(label, Vector2(_pvp_key_label_x(player_index), y), 5.0, white if focused else light)
+			var key_rect := Rect2(_pvp_key_box_x(player_index), y - 16.0, 370.0, 64.0)
+			draw_rect(key_rect, Color.BLACK, true)
+			if focused:
+				draw_rect(key_rect, Color(0.10, 0.12, 0.15, 1.0), true)
+			draw_rect(key_rect, white if focused else Color(0.42, 0.45, 0.50, 1.0), false, 2.0)
+			var key_text := OS.get_keycode_string(int(keys.get(action, 0)))
+			var key_color := white if focused else light
+			if waiting and not _pvp_key_error.is_empty():
+				key_text = "RESERVED" if _pvp_key_error.contains("RESERVED") else "IN USE"
+				key_color = Color(1.0, 0.48, 0.48, 1.0)
+			elif waiting:
+				key_text = "PRESS A KEY"
+			_draw_text(key_text, Vector2(key_rect.position.x + 28.0, y), 4.5 if waiting else 5.0, key_color)
+	if _pvp_key_hover_reset:
+		_draw_text(">", Vector2(1380.0, 1190.0), 6.0, white)
+	_draw_text("RESET DEFAULTS", Vector2(1420.0, 1190.0), 5.0, white if _pvp_key_hover_reset else light)
+	if _pvp_key_hover_back:
+		_draw_text(">", Vector2(430.0, 1190.0), 7.0, white)
+	_draw_text("BACK", Vector2(485.0, 1190.0), 7.0, white if _pvp_key_hover_back else light)
+
+
 func _draw_solo_page() -> void:
 	var white := Color(0.94, 0.94, 0.94, 1.0)
 	var light := Color(0.72, 0.75, 0.80, 1.0)
@@ -2301,7 +2642,11 @@ func _draw_solo_page() -> void:
 	_draw_text("CLASSIC", Vector2(SOLO_LEFT_X, 500.0), 7.0, light)
 	_draw_text(">", Vector2(SOLO_ARROW_X, 620.0), 8.0, white)
 	_draw_text("1V1", Vector2(SOLO_SUB_X, 620.0), 8.0, white)
-	_draw_text("NVN", Vector2(SOLO_SUB_X, 752.0), 8.0, dim)
+	if _is_android_early_layout():
+		_draw_text("PVP", Vector2(SOLO_SUB_X, 700.0), 8.0, dim)
+	else:
+		_draw_text("PVP", Vector2(SOLO_SUB_X, 700.0), 8.0, white if _solo_hover == "pvp" else light)
+	_draw_text("NVN", Vector2(SOLO_SUB_X, 790.0), 8.0, dim)
 	_draw_text("CREATIVE", Vector2(SOLO_LEFT_X, 910.0), 8.0, dim)
 	_draw_text("BACK", Vector2(SOLO_LEFT_X, 1135.0), 7.0, white if _solo_hover == "back" else light)
 	# ----- Right: player/AI aircraft and AI difficulty -----
@@ -2751,6 +3096,7 @@ func _lan_handle_host() -> void:
 		queue_redraw()
 		return
 	_lan_status = ""
+	LanNetwork.set_local_name(_lan_name_edit.text if _lan_name_edit != null else "")
 	var err := LanNetwork.host_game(port_value)
 	if err != OK and LanNetwork.last_error.is_empty():
 		_lan_status = "CANNOT START HOST"
@@ -2770,6 +3116,7 @@ func _lan_handle_join() -> void:
 		queue_redraw()
 		return
 	_lan_status = ""
+	LanNetwork.set_local_name(_lan_name_edit.text if _lan_name_edit != null else "")
 	var err := LanNetwork.join_game(address, port_value)
 	if err != OK and LanNetwork.last_error.is_empty():
 		_lan_status = "CANNOT JOIN HOST"
@@ -2782,6 +3129,10 @@ func _on_lan_line_submitted(_text: String, index: int) -> void:
 		return
 	if index == 0:
 		_lan_handle_join()
+	elif index == 2 and _lan_name_edit != null:
+		LanNetwork.set_local_name(_lan_name_edit.text)
+		_lan_name_edit.text = LanNetwork.local_name
+		_lan_name_edit.release_focus()
 
 
 func _lan_message() -> String:
@@ -2934,18 +3285,19 @@ func _draw_lan_back_label(label: String, hovered: bool, white: Color, light: Col
 
 
 func _draw_lan_setup(white: Color, light: Color, dim: Color, heading: Color) -> void:
-	_draw_text("LAN", Vector2(485.0, 410.0), 8.0, white)
+	_draw_text("LAN", Vector2(485.0, 388.0), 8.0, white)
 	draw_line(Vector2(1280.0, 390.0), Vector2(1280.0, 1240.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
+	_draw_text("YOUR NAME", Vector2(485.0, 468.0), 3.0, heading)
 	_draw_lan_button(LAN_HOST_BTN, "HOST A LOBBY", "SHARE IP + PORT", _lan_hover == "host", white, light, dim)
-	_draw_text("JOIN A HOST", Vector2(485.0, 686.0), 5.0, white)
-	_draw_text("HOST IP", Vector2(485.0, 730.0), 3.0, heading)
-	_draw_text("PORT", Vector2(1010.0, 730.0), 3.0, heading)
+	_draw_text("JOIN A HOST", Vector2(485.0, 742.0), 5.0, white)
+	_draw_text("HOST IP", Vector2(485.0, 786.0), 3.0, heading)
+	_draw_text("PORT", Vector2(1010.0, 786.0), 3.0, heading)
 	_draw_lan_button(LAN_JOIN_BTN, "JOIN LOBBY", "ENTER HOST IP + PORT", _lan_hover == "join", white, light, dim)
 	var message := _lan_message()
 	if not message.is_empty():
-		_draw_text(message, Vector2(485.0, 1016.0), 3.5, Color(1.0, 0.45, 0.45, 1.0) if _lan_is_error_message() else light)
+		_draw_text(message, Vector2(485.0, 1054.0), 3.5, Color(1.0, 0.45, 0.45, 1.0) if _lan_is_error_message() else light)
 	else:
-		_draw_text("DIRECT IP · UDP / ENET · DEFAULT PORT %d" % LanNetwork.DEFAULT_PORT, Vector2(485.0, 1016.0), 3.0, dim)
+		_draw_text("DIRECT IP · UDP / ENET · DEFAULT PORT %d" % LanNetwork.DEFAULT_PORT, Vector2(485.0, 1054.0), 3.0, dim)
 	_draw_lan_back_label("BACK", _lan_hover == "back", white, light)
 	# Right information panel.
 	_draw_text("LAN 1V1", Vector2(1350.0, 500.0), 6.0, white)
@@ -2991,7 +3343,14 @@ func _draw_lan_session(white: Color, light: Color, dim: Color, heading: Color) -
 				var is_host_side := host_side == 0
 				var col_x := LAN_COL_LEFT_X if is_host_side else LAN_COL_RIGHT_X
 				var local_side := is_host == is_host_side
-				_draw_text(("HOST (YOU)" if local_side else "HOST") if is_host_side else ("CLIENT (YOU)" if local_side else "CLIENT"), Vector2(col_x, 645.0), 5.0, white)
+				var player_display_name := LanNetwork.get_host_display_name() if is_host_side else LanNetwork.get_client_display_name()
+				var name_text := player_display_name + (" (YOU)" if local_side else "")
+				var name_scale := 5.0
+				while name_scale > 3.4 and UiFont.text_width(name_text, name_scale) > LAN_COL_W - 8.0:
+					name_scale -= 0.1
+				_draw_text(name_text, Vector2(col_x, 628.0), name_scale, white)
+				var role_text := ("HOST" if is_host_side else "CLIENT") + (" · YOU" if local_side else "")
+				_draw_text(role_text, Vector2(col_x, 672.0), 2.8, heading)
 				_draw_text("AIRCRAFT", Vector2(col_x, 710.0), 3.0, heading)
 				var aircraft_id := LanNetwork.host_aircraft_id if is_host_side else LanNetwork.client_aircraft_id
 				var aircraft_rect := Rect2(col_x, 740.0, LAN_COL_W, 88.0)
@@ -3013,7 +3372,7 @@ func _draw_lan_session(white: Color, light: Color, dim: Color, heading: Color) -
 					var remote_ready := LanNetwork.client_ready if is_host_side else LanNetwork.host_ready
 					_draw_text("READY" if remote_ready else "NOT READY", Vector2(col_x, 900.0), 4.5, Color(0.72, 0.90, 0.78, 1.0) if remote_ready else dim)
 			_draw_text("SELECT AIRCRAFT TO CHANGE IT (UNREADIES YOUR SLOT)", Vector2(485.0, 1020.0), 3.0, dim)
-			_draw_text("STAGE 2: HOST-AUTHORITATIVE FLIGHT SYNC · WEAPONS DISABLED", Vector2(485.0, 1062.0), 3.0, dim)
+			_draw_text("HOST-AUTHORITATIVE 1V1 · RESULT 10s AFTER ENEMY DOWN", Vector2(485.0, 1062.0), 3.0, dim)
 			if is_host:
 				var start_rect := _lan_start_rect()
 				var start_enabled := LanNetwork.can_start_match()
@@ -3027,7 +3386,12 @@ func _draw_lan_session(white: Color, light: Color, dim: Color, heading: Color) -
 				_draw_text("WAITING FOR HOST TO START", Vector2(1535.0, 1240.0), 4.0, light if LanNetwork.both_ready() else dim)
 		else:
 			# Host waiting for (or handshaking) the client.
-			_draw_text("HOST (YOU)", Vector2(LAN_COL_LEFT_X, 645.0), 5.0, white)
+			var host_name_text := LanNetwork.get_host_display_name() + " (YOU)"
+			var host_name_scale := 5.0
+			while host_name_scale > 3.4 and UiFont.text_width(host_name_text, host_name_scale) > LAN_COL_W - 8.0:
+				host_name_scale -= 0.1
+			_draw_text(host_name_text, Vector2(LAN_COL_LEFT_X, 628.0), host_name_scale, white)
+			_draw_text("HOST · YOU", Vector2(LAN_COL_LEFT_X, 672.0), 2.8, heading)
 			_draw_text("AIRCRAFT", Vector2(LAN_COL_LEFT_X, 710.0), 3.0, heading)
 			var local_rect := _lan_local_aircraft_rect()
 			var can_select := LanNetwork.can_select_aircraft()

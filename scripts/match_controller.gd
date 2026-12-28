@@ -17,6 +17,9 @@ extends Control
 const TOUCH_TARGET_DEADZONE_PX := 24.0
 
 @export var randomize_spawns: bool = true
+## Local PvP owns its own PLAYER 1/2 WINS overlay; disable this single-player
+## / LAN mission result controller for those battle instances.
+@export var settlement_enabled: bool = true
 @export var player_spawn_x_km: float = 10.0
 @export var ai_spawn_x_km: float = 90.0
 ## Keep spawns outside the 4 km boundary-danger band; 8 km matches the
@@ -109,6 +112,10 @@ func _ready() -> void:
 		var lan_battle: Node = load("res://scripts/lan_battle.gd").new()
 		lan_battle.name = "LanBattle"
 		add_child(lan_battle)
+	if settlement_enabled and not _is_ai_vs_ai_mode():
+		var result_controller: Node = load("res://scripts/match_result_controller.gd").new()
+		result_controller.name = "MatchResultController"
+		add_child(result_controller)
 	if _is_ai_vs_ai_mode():
 		_attach_left_side_ai()
 

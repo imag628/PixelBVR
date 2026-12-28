@@ -8,9 +8,10 @@ signal state_changed
 signal lobby_changed
 signal error_occurred(message: String)
 
-const PROTOCOL_VERSION: int = 1
+const PROTOCOL_VERSION: int = 2
 const DEFAULT_PORT: int = 7777
 const CONNECT_TIMEOUT_SECONDS: float = 8.0
+const MAX_NAME_LENGTH: int = 16
 
 enum Role { NONE, HOST, CLIENT }
 enum Phase { IDLE, HOSTING, CONNECTING, LOBBY, MATCH }
@@ -27,7 +28,14 @@ var host_aircraft_id: String = ""
 var host_ready: bool = false
 var client_aircraft_id: String = ""
 var client_ready: bool = false
+## Player-entered names. local_name survives leave() so the LAN page keeps the
+## last typed value; host_name/client_name are the negotiated session names.
+var local_name: String = ""
+var host_name: String = ""
+var client_name: String = ""
 var match_seed: int = 0
+var match_generation: int = 0
+var _rematch_pending: bool = false
 var remote_input: Dictionary = {}
 var battle_snapshot: Dictionary = {}
 var remote_actions: Array[String] = []
@@ -36,6 +44,7 @@ var _connect_timeout: float = 0.0
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_process(true)
 	_connect_multiplayer_signals()
 	_reset_lobby()
@@ -153,6 +162,8 @@ func _reset_lobby() -> void:
 	client_aircraft_id = host_aircraft_id
 	host_ready = false
 	client_ready = false
+	host_name = ""
+	client_name = ""
 	pending_peer_id = 0
 	joined_peer_id = 0
 
@@ -183,6 +194,8 @@ func host_game(port_number: int = DEFAULT_PORT) -> Error:
 	host_ip = ""
 	last_error = ""
 	_reset_lobby()
+	host_name = sanitize_player_name(local_name, "HOST")
+	client_name = sanitize_player_name("", "CLIENT")
 	_sync_signals()
 	return OK
 
@@ -211,6 +224,7 @@ func join_game(address: String, port_number: int = DEFAULT_PORT) -> Error:
 	last_error = ""
 	_connect_timeout = CONNECT_TIMEOUT_SECONDS
 	_reset_lobby()
+	client_name = sanitize_player_name(local_name, "CLIENT")
 	_sync_signals()
 	return OK
 
@@ -226,6 +240,8 @@ func leave() -> void:
 	last_error = ""
 	_connect_timeout = 0.0
 	match_seed = 0
+	match_generation = 0
+	_rematch_pending = false
 	remote_input.clear()
 	battle_snapshot.clear()
 	remote_actions.clear()
@@ -295,6 +311,33 @@ func _send_hello() -> void:
 	state_changed.emit()
 
 
+func set_local_name(name: String) -> void:
+	local_name = sanitize_player_name(name, "")
+
+
+func get_host_display_name() -> String:
+	return sanitize_player_name(host_name, "HOST")
+
+
+func get_client_display_name() -> String:
+	return sanitize_player_name(client_name, "CLIENT")
+
+
+static func sanitize_player_name(raw: String, fallback: String = "") -> String:
+	var source := raw.replace("\r", " ").replace("\n", " ").replace("\t", " ")
+	var out := ""
+	for i in range(source.length()):
+		var code := source.unicode_at(i)
+		if code >= 32 and code != 127:
+			out += source.substr(i, 1)
+	out = out.strip_edges()
+	while out.contains("  "):
+		out = out.replace("  ", " ")
+	if out.length() > MAX_NAME_LENGTH:
+		out = out.substr(0, MAX_NAME_LENGTH).strip_edges()
+	return out if not out.is_empty() else fallback
+
+
 func _on_connection_failed() -> void:
 	if role == Role.CLIENT:
 		_fail("CONNECTION FAILED")
@@ -330,6 +373,8 @@ func start_match() -> bool:
 	match_seed = (randi() & 0x7fffffff)
 	if match_seed == 0:
 		match_seed = 1
+	match_generation = 0
+	_rematch_pending = false
 	remote_input.clear()
 	battle_snapshot.clear()
 	remote_actions.clear()
@@ -355,6 +400,47 @@ func _enter_lan_battle() -> void:
 		return
 	if get_tree() != null:
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+
+## Called by the shared pause/death/mission menus in a LAN match. Either peer
+## may request a rematch; the host chooses a fresh seed and both sides reload
+## the battle scene with the same aircraft and the new host-authoritative seed.
+func request_rematch() -> void:
+	if phase != Phase.MATCH or joined_peer_id == 0:
+		return
+	if role == Role.HOST:
+		_begin_lan_rematch()
+	elif role == Role.CLIENT:
+		_rpc_client_request_rematch.rpc_id(1, match_generation)
+
+
+func _begin_lan_rematch() -> void:
+	if role != Role.HOST or phase != Phase.MATCH or joined_peer_id == 0 or _rematch_pending:
+		return
+	_rematch_pending = true
+	match_generation += 1
+	match_seed = (randi() & 0x7fffffff)
+	if match_seed == 0:
+		match_seed = 1
+	remote_input.clear()
+	battle_snapshot.clear()
+	remote_actions.clear()
+	_prepare_local_selection(host_aircraft_id, client_aircraft_id)
+	_rpc_rematch_start.rpc_id(joined_peer_id, host_aircraft_id, client_aircraft_id, match_seed, match_generation)
+	_reload_lan_match()
+
+
+func _reload_lan_match() -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	tree.paused = false
+	tree.call_deferred("reload_current_scene")
+	call_deferred("_finish_lan_rematch_reload")
+
+
+func _finish_lan_rematch_reload() -> void:
+	_rematch_pending = false
 
 
 func send_battle_input(payload: Dictionary) -> void:
@@ -399,6 +485,8 @@ func _snapshot() -> Dictionary:
 		"host_ready": host_ready,
 		"client_aircraft_id": client_aircraft_id,
 		"client_ready": client_ready,
+		"host_name": host_name,
+		"client_name": client_name,
 		"client_joined": joined_peer_id != 0 or phase == Phase.LOBBY,
 	}
 
@@ -408,6 +496,8 @@ func _apply_snapshot(data: Dictionary) -> void:
 	client_aircraft_id = str(data.get("client_aircraft_id", client_aircraft_id))
 	host_ready = bool(data.get("host_ready", false))
 	client_ready = bool(data.get("client_ready", false))
+	host_name = str(data.get("host_name", host_name))
+	client_name = str(data.get("client_name", client_name))
 
 
 func _broadcast_lobby() -> void:
@@ -472,6 +562,7 @@ func _rpc_hello(protocol: int, game_version: String, config_hash: String) -> voi
 	pending_peer_id = sender
 	client_aircraft_id = _default_official_aircraft()
 	client_ready = false
+	client_name = sanitize_player_name("", "CLIENT")
 	phase = Phase.LOBBY
 	last_error = ""
 	_rpc_welcome.rpc_id(sender, _snapshot())
@@ -489,6 +580,18 @@ func _rpc_welcome(snapshot: Dictionary) -> void:
 	pending_peer_id = 1
 	phase = Phase.LOBBY
 	last_error = ""
+	_rpc_client_set_name.rpc_id(1, local_name)
+	_broadcast_lobby()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_client_set_name(player_name: String) -> void:
+	if role != Role.HOST or phase != Phase.LOBBY:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0 or sender != joined_peer_id:
+		return
+	client_name = sanitize_player_name(player_name, "CLIENT")
 	_broadcast_lobby()
 
 
@@ -549,12 +652,46 @@ func _rpc_start_match(host_id: String, client_id: String, seed_value: int) -> vo
 	host_aircraft_id = host_id
 	client_aircraft_id = client_id
 	match_seed = maxi(1, seed_value)
+	match_generation = 0
+	_rematch_pending = false
 	remote_input.clear()
 	battle_snapshot.clear()
 	phase = Phase.MATCH
 	_prepare_local_selection(client_aircraft_id, host_aircraft_id)
 	state_changed.emit()
 	call_deferred("_enter_lan_battle")
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_client_request_rematch(generation: int) -> void:
+	if role != Role.HOST or phase != Phase.MATCH:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0 or sender != joined_peer_id:
+		return
+	if generation != match_generation:
+		return
+	_begin_lan_rematch()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_rematch_start(host_id: String, client_id: String, seed_value: int, generation: int) -> void:
+	if role != Role.CLIENT or phase != Phase.MATCH:
+		return
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	if generation <= match_generation:
+		return
+	host_aircraft_id = host_id
+	client_aircraft_id = client_id
+	match_seed = maxi(1, seed_value)
+	match_generation = generation
+	_rematch_pending = false
+	remote_input.clear()
+	battle_snapshot.clear()
+	remote_actions.clear()
+	_prepare_local_selection(client_aircraft_id, host_aircraft_id)
+	_reload_lan_match()
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
