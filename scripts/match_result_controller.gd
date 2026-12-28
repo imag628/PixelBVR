@@ -16,6 +16,7 @@ var _overlay: Control
 var _countdown_active: bool = false
 var _elapsed: float = 0.0
 var _shown: bool = false
+var _menu_action_pending: bool = false
 
 
 func _ready() -> void:
@@ -77,6 +78,13 @@ func _show_mission() -> void:
 
 
 func _on_rematch_requested() -> void:
+	if _menu_action_pending:
+		return
+	_menu_action_pending = true
+	call_deferred("_finish_rematch_request")
+
+
+func _finish_rematch_request() -> void:
 	if LanNetwork.match_active():
 		LanNetwork.request_rematch()
 		return
@@ -85,6 +93,13 @@ func _on_rematch_requested() -> void:
 
 
 func _on_main_menu_requested() -> void:
+	if _menu_action_pending:
+		return
+	_menu_action_pending = true
+	call_deferred("_finish_main_menu_request")
+
+
+func _finish_main_menu_request() -> void:
 	if LanNetwork.match_active():
 		LanNetwork.leave()
 	get_tree().paused = false

@@ -1,4 +1,4 @@
-PixelBVR v0.21
+PixelBVR v0.22
 ================
 
 作者：imag

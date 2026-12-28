@@ -104,7 +104,7 @@ func _draw() -> void:
 	# deliberately no TEMP column in this left status readout.
 	var missile_selected := _weapon_state == null or not is_instance_valid(_weapon_state) or bool(_weapon_state.call("is_missile_selected"))
 	var cannon_selected := _weapon_state != null and is_instance_valid(_weapon_state) and bool(_weapon_state.call("is_cannon_selected"))
-	var gun_text := "GUN  0"
+	var gun_text := _format_gun_ammo_text(0)
 	var gun_blink_visible := true
 	if _cannon_manager != null and is_instance_valid(_cannon_manager):
 		var state: Dictionary = _cannon_manager.call("get_cannon_state")
@@ -115,7 +115,10 @@ func _draw() -> void:
 			gun_text = "GUN  %.1fs" % remaining
 			gun_blink_visible = int(floor(remaining / 0.25)) % 2 == 0
 		else:
-			gun_text = "GUN  %d" % int(state.get("ammo", 0))
+			# Right-align the ammo count in the same three-digit slot as the
+			# 100-round default, so two-digit values shift right by one cell and
+			# share the right edge of the MSL/CHF value columns.
+			gun_text = _format_gun_ammo_text(int(state.get("ammo", 0)))
 	_draw_weapon_row(y, missile_selected, "MSL  %d/%d" % [missile, max_missile], true)
 	y += 8.0 * pixel_scale
 	_draw_weapon_row(y, cannon_selected, gun_text, gun_blink_visible)
@@ -129,6 +132,12 @@ func get_chaff_text() -> String:
 	if _chaff_field != null and is_instance_valid(_chaff_field):
 		remaining = int(_chaff_field.call("get_remaining_charges", "player"))
 	return "CHF   %d" % remaining
+
+
+func _format_gun_ammo_text(ammo: int) -> String:
+	# Keep the three-digit ammo slot right-aligned: 100 stays put, while 99/0
+	# shift right to share the same value-column right edge as MSL/CHF.
+	return "GUN  %3d" % maxi(ammo, 0)
 
 
 func _draw_weapon_row(y: float, selected: bool, text: String, show_text: bool) -> void:

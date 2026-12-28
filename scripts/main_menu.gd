@@ -755,8 +755,10 @@ func _aircrafts_ids(list: int) -> Array:
 	var custom_ids: Array = []
 	for raw_id in all_ids:
 		var id := str(raw_id)
-		var is_official := GameConfig.is_official_aircraft(id) if list == 0 else GameConfig.is_official_missile(id)
-		if not is_official:
+		# Official roster IDs belong to OFFICIAL even when the local copy has
+		# different values. Only non-official IDs are deletable custom entries.
+		var is_official_id := GameConfig.has_official_aircraft(id) if list == 0 else GameConfig.has_official_missile(id)
+		if not is_official_id:
 			custom_ids.append(raw_id)
 	return custom_ids
 
@@ -1935,10 +1937,7 @@ func _solo_effective_selection_list(side: int) -> int:
 	var id := _solo_current_id(side)
 	if _solo_current_official_flag(side) and not GameConfig.get_official_aircraft(id).is_empty():
 		return 0
-	var local := GameConfig.get_aircraft(id)
-	if not local.is_empty():
-		return 0 if GameConfig.is_official_aircraft(id) else 1
-	return 0 if not GameConfig.get_official_aircraft(id).is_empty() else 1
+	return 0 if GameConfig.has_official_aircraft(id) else 1
 
 
 func _picker_current_id() -> String:
@@ -1967,10 +1966,7 @@ func _picker_effective_selection_list() -> int:
 	var id := _picker_current_id()
 	if _picker_current_official_flag() and not GameConfig.get_official_aircraft(id).is_empty():
 		return 0
-	var local := GameConfig.get_aircraft(id)
-	if not local.is_empty():
-		return 0 if GameConfig.is_official_aircraft(id) else 1
-	return 0 if not GameConfig.get_official_aircraft(id).is_empty() else 1
+	return 0 if GameConfig.has_official_aircraft(id) else 1
 
 
 func _solo_pick_ids(list: int) -> Array:
@@ -1981,7 +1977,7 @@ func _solo_pick_ids(list: int) -> Array:
 	var ids: Array = []
 	for raw_id in GameConfig.get_aircraft_ids():
 		var id := str(raw_id)
-		if not GameConfig.is_official_aircraft(id):
+		if not GameConfig.has_official_aircraft(id):
 			ids.append(id)
 	return ids
 

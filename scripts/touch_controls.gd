@@ -158,9 +158,35 @@ func _process(delta: float) -> void:
 			_release_all()
 		queue_redraw()
 	elif _active:
+		_sync_mouse_holds()
 		_animate_button_fades(delta)
 		_animate_pointers(delta)
 		queue_redraw()
+
+
+## A dropped mouse-up must not leave a button dimmed/held forever. Input keeps
+## the real button state independently of our synthetic touch bookkeeping.
+func _sync_mouse_holds() -> void:
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		return
+	var changed := false
+	if _touches.has(MOUSE_BUTTON_INDEX):
+		_touches.erase(MOUSE_BUTTON_INDEX)
+		changed = true
+	if _steer_touch_index == MOUSE_STEER_INDEX:
+		_steer_touch_index = -1
+		_end_steer_pointer()
+		changed = true
+	if changed:
+		_update_held_states()
+		queue_redraw()
+
+
+func _notification(what: int) -> void:
+	# Losing focus/alt-tabbing can skip the release of a held touch or mouse.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if _active:
+			_release_all()
 
 
 func _animate_button_fades(delta: float) -> void:
@@ -319,7 +345,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		var canvas_pos := _canvas_position(event.position)
-		if event.pressed:
+		# Treat a cancelled touch as a release, not a repeated press.
+		if event.pressed and not event.canceled:
 			if _touches.has(event.index):
 				return
 			var button_id := _button_at(canvas_pos)
@@ -428,6 +455,11 @@ func _end_steer_pointer() -> void:
 
 func _press_button(touch_index: int, button_id: String) -> void:
 	var was_held := _is_button_held(button_id)
+	# Only the newest touch owns a button. A missed release for an older touch
+	# on the same control must not leave it dimmed/held forever.
+	for existing_index in _touches.keys():
+		if int(existing_index) != touch_index and str(_touches[existing_index]) == button_id:
+			_touches.erase(existing_index)
 	_touches[touch_index] = button_id
 	_update_held_states()
 	if was_held:

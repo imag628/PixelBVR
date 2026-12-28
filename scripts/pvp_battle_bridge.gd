@@ -4,8 +4,6 @@ extends Node
 ## managers + P2 driven through enemy managers); the right instance is a
 ## snapshot mirror for P2. Input/action/snapshot transport is pvp_local_link.
 
-const INPUT_INTERVAL := 1.0 / 30.0
-const SNAPSHOT_INTERVAL := 1.0 / 30.0
 const MANAGER_NAMES := [
 	"MissileManager", "EnemyMissileManager", "CannonManager",
 	"EnemyCannonManager", "ChaffField", "WeaponSelection",
@@ -30,8 +28,6 @@ var _enemy_cannon_manager: Node
 var _chaff_field: Node
 var _weapon_selection: Node
 var _is_host: bool = false
-var _input_accum: float = 0.0
-var _snapshot_accum: float = 0.0
 var _client_throttle_target: float = 90.0
 var _client_afterburner: bool = false
 var _was_throttle_up: bool = false
@@ -92,27 +88,23 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if not _link.match_active() or _player == null or _enemy == null:
 		return
+	# Local PvP is in-process: update P2 input and the mirror snapshot every
+	# physics tick so the right view does not step at half the simulation rate.
 	if _is_host:
 		_consume_remote_actions()
 		_apply_remote_input()
-		_snapshot_accum += delta
-		if _snapshot_accum >= SNAPSHOT_INTERVAL:
-			_snapshot_accum = fmod(_snapshot_accum, SNAPSHOT_INTERVAL)
-			_link.broadcast_battle_snapshot(_build_snapshot())
+		_link.broadcast_battle_snapshot(_build_snapshot())
 	else:
 		_handle_client_keyboard_actions()
 		_apply_client_snapshot()
 		_update_client_trails(delta)
 		_update_client_intents()
-		_input_accum += delta
-		if _input_accum >= INPUT_INTERVAL:
-			_input_accum = fmod(_input_accum, INPUT_INTERVAL)
-			_link.send_battle_input({
-				"steer": _client_steer_intent(),
-				"throttle": _client_throttle_target,
-				"afterburner": _client_afterburner,
-				"fire": _p2_fire_held(),
-			})
+		_link.send_battle_input({
+			"steer": _client_steer_intent(),
+			"throttle": _client_throttle_target,
+			"afterburner": _client_afterburner,
+			"fire": _p2_fire_held(),
+		})
 
 
 func _consume_remote_actions() -> void:

@@ -15,7 +15,7 @@ signal cannon_hit_taken(hit_position: Vector2)
 @export_range(0.0, 100.0, 0.5) var throttle_percent: float = 90.0
 @export_range(0.0, 2000.0, 0.1) var speed_kmh: float = 700.0
 @export var afterburner: bool = false
-@export_range(0, 6, 1) var missile_count: int = 0
+@export_range(0, 100, 1) var missile_count: int = 0
 ## Which entry in res://config/aircraft.json this node loads.
 @export var aircraft_id: String = "f35a_current"
 
@@ -134,7 +134,8 @@ func _ready() -> void:
 	_apply_aircraft_config()
 	throttle_percent = clampf(throttle_percent, 0.0, 100.0)
 	speed_kmh = maxf(speed_kmh, 0.0)
-	missile_count = clampi(missile_count, 0, maxi(max_missile_count, 0))
+	# Every match starts at the selected aircraft's full configured loadout.
+	missile_count = maxi(max_missile_count, 0)
 	if afterburner:
 		throttle_percent = 100.0
 	boundary_time_remaining = GameConfig.BOUNDARY_LIMIT_SECONDS

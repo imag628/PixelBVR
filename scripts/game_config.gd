@@ -282,9 +282,19 @@ static func get_official_aircraft(id: String) -> Dictionary:
 	return (_official_aircraft.get(id, {}) as Dictionary).duplicate(true)
 
 
+static func has_official_aircraft(id: String) -> bool:
+	_ensure_loaded()
+	return _official_aircraft.has(id)
+
+
 static func get_official_missile(id: String) -> Dictionary:
 	_ensure_loaded()
 	return (_official_missiles.get(id, {}) as Dictionary).duplicate(true)
+
+
+static func has_official_missile(id: String) -> bool:
+	_ensure_loaded()
+	return _official_missiles.has(id)
 
 
 ## True when the local entry is an unmodified official preset for combat

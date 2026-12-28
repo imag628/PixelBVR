@@ -12,6 +12,7 @@ const PLAYER_DEATH_DELAY_SECONDS := 5.0
 const MINIMAP_SIZE := Vector2(400.0, 400.0)
 const HUD_MARGIN := 28.0
 const HUD_STATUS_TOP := 446.0
+const WORLD_MARKER_NAMES := ["RadarRangeIndicator", "RwrHud", "CannonReticleHud", "LockBearing"]
 
 @onready var _left_container: SubViewportContainer = $Left
 @onready var _right_container: SubViewportContainer = $Right
@@ -30,6 +31,7 @@ var _death_started: bool = false
 var _result_shown: bool = false
 var _death_timer: float = -1.0
 var _winner_index: int = -1
+var _scene_change_pending: bool = false
 
 
 func _ready() -> void:
@@ -98,6 +100,9 @@ func _create_side(side_index: int) -> Control:
 
 
 func _finish_side(side_index: int, scene: Control, channel: RefCounted) -> void:
+	var side_player := scene.get_node_or_null("BattleView/BattleViewport/World/PlayerFighter") as Node2D
+	if side_player != null and side_player.has_signal("destroyed"):
+		side_player.connect("destroyed", Callable(self, "_on_side_player_destroyed").bind(side_index))
 	var bridge: Node = BRIDGE_SCRIPT.new()
 	bridge.name = "PvpBattleBridge"
 	bridge.set("is_authority", side_index == 0)
@@ -181,19 +186,49 @@ func _on_resume() -> void:
 
 
 func _on_rematch() -> void:
+	if _scene_change_pending:
+		return
+	_scene_change_pending = true
 	get_tree().paused = false
+	call_deferred("_reload_pvp_scene")
+
+
+func _reload_pvp_scene() -> void:
 	get_tree().reload_current_scene()
 
 
 func _on_change_aircraft() -> void:
+	if _scene_change_pending:
+		return
+	_scene_change_pending = true
 	get_tree().paused = false
 	PvpConfig.return_to_setup = true
-	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+	call_deferred("_return_to_main_menu")
 
 
 func _on_main_menu() -> void:
+	if _scene_change_pending:
+		return
+	_scene_change_pending = true
 	get_tree().paused = false
+	call_deferred("_return_to_main_menu")
+
+
+func _return_to_main_menu() -> void:
 	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+
+
+func _on_side_player_destroyed(_world_position: Vector2, side_index: int) -> void:
+	var scene := _left_side if side_index == 0 else _right_side
+	if scene == null or not is_instance_valid(scene):
+		return
+	var world := scene.get_node_or_null("BattleView/BattleViewport/World")
+	if world == null:
+		return
+	for node_name in WORLD_MARKER_NAMES:
+		var marker := world.get_node_or_null(NodePath(node_name)) as CanvasItem
+		if marker != null:
+			marker.visible = false
 
 
 func _exit_tree() -> void:
