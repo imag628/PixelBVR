@@ -30,6 +30,7 @@ var client_ready: bool = false
 var match_seed: int = 0
 var remote_input: Dictionary = {}
 var battle_snapshot: Dictionary = {}
+var remote_actions: Array[String] = []
 
 var _connect_timeout: float = 0.0
 
@@ -227,6 +228,7 @@ func leave() -> void:
 	match_seed = 0
 	remote_input.clear()
 	battle_snapshot.clear()
+	remote_actions.clear()
 	_reset_lobby()
 	if had_session:
 		lobby_changed.emit()
@@ -330,6 +332,7 @@ func start_match() -> bool:
 		match_seed = 1
 	remote_input.clear()
 	battle_snapshot.clear()
+	remote_actions.clear()
 	phase = Phase.MATCH
 	_prepare_local_selection(host_aircraft_id, client_aircraft_id)
 	_rpc_start_match.rpc_id(joined_peer_id, host_aircraft_id, client_aircraft_id, match_seed)
@@ -358,6 +361,20 @@ func send_battle_input(payload: Dictionary) -> void:
 	if role != Role.CLIENT or phase != Phase.MATCH:
 		return
 	_rpc_client_battle_input.rpc_id(1, payload)
+
+
+func send_battle_action(action: String) -> void:
+	if role != Role.CLIENT or phase != Phase.MATCH:
+		return
+	if not action in ["switch_weapon", "chaff", "reload"]:
+		return
+	_rpc_client_battle_action.rpc_id(1, action)
+
+
+func take_remote_actions() -> Array:
+	var out: Array = remote_actions.duplicate()
+	remote_actions.clear()
+	return out
 
 
 func broadcast_battle_snapshot(snapshot: Dictionary) -> void:
@@ -513,6 +530,17 @@ func _rpc_lobby_state(snapshot: Dictionary) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
+func _rpc_client_battle_action(action: String) -> void:
+	if role != Role.HOST or phase != Phase.MATCH:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0 or sender != joined_peer_id:
+		return
+	if action in ["switch_weapon", "chaff", "reload"]:
+		remote_actions.append(action)
+
+
+@rpc("any_peer", "call_remote", "reliable")
 func _rpc_start_match(host_id: String, client_id: String, seed_value: int) -> void:
 	if role != Role.CLIENT or phase != Phase.LOBBY:
 		return
@@ -540,6 +568,7 @@ func _rpc_client_battle_input(payload: Dictionary) -> void:
 		"steer": clampf(float(payload.get("steer", 0.0)), -1.0, 1.0),
 		"throttle": clampf(float(payload.get("throttle", 90.0)), 0.0, 100.0),
 		"afterburner": bool(payload.get("afterburner", false)),
+		"fire": bool(payload.get("fire", false)),
 	}
 
 

@@ -68,6 +68,12 @@ func set_ai_fire_requested(requested: bool) -> void:
 	ai_fire_requested = requested
 
 
+func request_manual_reload() -> bool:
+	if reload_remaining > 0.0 or ammo >= max_ammo:
+		return false
+	return _begin_reload()
+
+
 func get_heat_fraction() -> float:
 	return clampf(heat / maxf(heat_capacity, 0.001), 0.0, 1.0)
 
