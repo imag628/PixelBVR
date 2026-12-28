@@ -8,7 +8,7 @@ extends Control
 ##     holding THROTTLE + with another finger works simultaneously.
 ## Layout is anchored to the full screen (logical 2560×1440 canvas):
 ##   screen bottom-left: THROTTLE UP / THROTTLE DOWN (enlarged rounded buttons)
-##   right of throttle: RELOAD / SWITCH / CHAFF stacked vertically
+##   right of throttle: CHAFF / SWITCH / RELOAD stacked vertically
 ##   screen bottom-right: large circular FIRE
 ##   screen top-right: enlarged PAUSE button.
 ## All button fills are very transparent so the battlefield remains visible.
@@ -204,9 +204,9 @@ func _button_rects() -> Dictionary:
 	var rects := {
 		"throttle_up": Rect2(left, bottom - throttle_size.y * 2.0 - THROTTLE_GAP, throttle_size.x, throttle_size.y),
 		"throttle_down": Rect2(left, bottom - throttle_size.y, throttle_size.x, throttle_size.y),
-		"chaff": Rect2(function_x, bottom - function_size.y, function_size.x, function_size.y),
+		"chaff": Rect2(function_x, bottom - function_size.y * 3.0 - FUNCTION_GAP * 2.0, function_size.x, function_size.y),
 		"switch_weapon": Rect2(function_x, bottom - function_size.y * 2.0 - FUNCTION_GAP, function_size.x, function_size.y),
-		"reload": Rect2(function_x, bottom - function_size.y * 3.0 - FUNCTION_GAP * 2.0, function_size.x, function_size.y),
+		"reload": Rect2(function_x, bottom - function_size.y, function_size.x, function_size.y),
 		"pause": Rect2(rect.end.x - PAUSE_RIGHT_MARGIN - pause_size.x, rect.position.y + PAUSE_TOP_MARGIN, pause_size.x, pause_size.y),
 	}
 	# Extra CHAFF directly above FIRE (shared by PC and Android).
