@@ -229,6 +229,7 @@ var _config_drag_moved: bool = false
 var _config_back_hover: bool = false
 var _config_apply_hover: bool = false
 var _battle_start_pending: bool = false
+var _pvp_start_pending: bool = false
 var _exit_pending: bool = false
 var _menu_click_player: AudioStreamPlayer
 var _dust_offset: Vector2 = Vector2.ZERO
@@ -2435,9 +2436,19 @@ func _pvp_aircraft_name(id: String, official: bool) -> String:
 
 
 func _start_pvp() -> void:
-	if _is_android_early_layout():
+	if _is_android_early_layout() or _pvp_start_pending:
 		return
 	PvpConfig.ensure_selections()
+	_pvp_start_pending = true
+	# Defer the scene change until the input callback has returned: changing
+	# scenes frees this menu, and doing that synchronously from mouse/keyboard
+	# input crashed exported builds with an access violation.
+	call_deferred("_finish_pvp_start")
+
+
+func _finish_pvp_start() -> void:
+	# Keep the menu alive long enough for the short menu click to finish.
+	await get_tree().create_timer(0.12).timeout
 	get_tree().change_scene_to_file("res://scenes/pvp_main.tscn")
 
 

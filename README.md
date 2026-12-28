@@ -1,4 +1,4 @@
-﻿# PixelBVR
+# PixelBVR
 
 作者：imag  
 邮箱：chen_czy_mc@163.com
@@ -7,7 +7,7 @@
 
 本项目采用 **MIT License** 开源，允许使用、复制、修改、合并、发布、分发、再许可和销售软件副本；完整条款见 [LICENSE](LICENSE)。第三方字体、音频、工具等素材继续遵循各自原许可证，例如 Fusion Pixel 字体采用 SIL OFL 1.1，见 `assets/fonts/fusion/OFL.txt` 与 `assets/audio/README.md`。
 
-> **当前用户版本：v0.12**（2026-12-26）。面向用户的简洁更新日志见 [updates.txt](updates.txt)（最新版本在最前面）；技术版本说明见 [VERSION.md](VERSION.md)。开始实装 AI 前的冻结备份为 `backups/PixelBVR_v0.1_pre_ai_implementation_2026-12-25.zip`；更早的 v0.0 基线仍保留且未改动（备份文件名是开发期编号，与用户发布号无关）。
+> **当前用户版本：v0.21**（2026-12-28）。面向用户的简洁更新日志见 [updates.txt](updates.txt)（最新版本在最前面）；技术版本说明见 [VERSION.md](VERSION.md)。开始实装 AI 前的冻结备份为 `backups/PixelBVR_v0.1_pre_ai_implementation_2026-12-25.zip`；更早的 v0.0 基线仍保留且未改动（备份文件名是开发期编号，与用户发布号无关）。
 
 黑白像素风、俯视视角的轻量远距离空战小游戏。当前按 **PC 游戏**开发；Android 保留为以后移植目标，不在每一步重新构建。
 
@@ -695,3 +695,7 @@ GitHub Release v0.13 已发布：https://github.com/imag628/PixelBVR/releases/ta
 **LAN 双方名称（2026-12-28，v0.13 后开发）**：LAN 设置页新增 YOUR NAME 输入框（最多16字符；去空白/控制字符；空名回退 HOST/CLIENT；LAN 协议版本升为2）。Host 名字随大厅快照同步，Client 收到 welcome 后上报名字，Host 校验后广播；准备/大厅期间双方列头显示真实名字（自己带 (YOU)，下方显示 HOST/CLIENT 角色，名字过长自动缩小）。双进程实测 ALICE/BOB 双方可见且进入战斗后保留；胜方仍为 MISSION ACCOMPLISHED、败方 SPLASHED（10秒规则与 REMATCH 行为未变）。截图 design/lan_name_setup_preview.png、lan_names_lobby_preview.png。PC开发构建2026-12-28 12:01:41 SHA-256 FB4C2BD14C5EA52F3750AE83809E75DF9B881CDFB30D5D71504CFA97731B0673；未提交未同步，Android APK未重建。
 
 **v0.20 Windows 正式发布（2026-12-28）**：`PixelBVR v0.20` 已打包。PC exe 导出 12:03:58 SHA-256 CE7B823ACC4F073FBE72E964F30B222D36A16A8A7836D359A6526B6FE4A7488D；干净白名单包 `release/PixelBVR_v0.20_windows_x64.zip`（38,846,427 bytes，SHA-256 6A7F0E9647FB799EF4C8504DBB23C7BCB8B2634708F6D4E2902E4EFAE8346537）仅含 exe/README.txt/updates.txt/LICENSE/licenses/Godot-LICENSE.txt，解压与 headless 启动校验通过。README.txt 与 updates.txt 已更新到 v0.20；旧 release/Android 预发布保持不动。
+
+**PvP START 闪退修复（2026-12-28）**：用户反馈 Solo → Classic → PVP 点击 START 后闪退。用 v0.20 导出版在临时目录实际复现，Windows 事件日志为 PixelBVR.exe 0xC0000005 访问冲突。根因是 `main_menu._start_pvp()` 在鼠标/键盘输入回调中同步调用 `change_scene_to_file()`：主菜单被释放后输入分发仍访问它。修复为 `_pvp_start_pending` 防重入，`call_deferred("_finish_pvp_start")` 延后到输入事件结束后，再等 0.12 秒点击音后切到 `pvp_main.tscn`。实测临时导出版用鼠标完成 Solo → PVP → START 正常进入双人分屏并持续运行；截图 `design/pvp_start_fixed_preview.png`。导入/主菜单 headless/PvP 场景 headless/导出版 headless 退出码 0；AI 冒烟 `RESULT ALL PASS`。本地 `builds/windows/PixelBVR.exe` 更新为 2026-12-28 17:40:16、106149648 bytes、SHA-256 `ED0C77931A18595AF72C689E1C022A34ED87F1E4D0C3C6A5AC334BC684A680C4`；版本号仍为 v0.20，`release/`、`updates.txt`、Android 预览 exe 未改。
+
+**v0.21 Windows 正式发布（2026-12-28）**：作为 v0.20 的补丁发布版，修复 Solo → Classic → PVP 点击 START 闪退。最终 v0.21 PC exe 导出 2026-12-28 17:43:00，106149648 bytes，SHA-256 `71F088BE801E7042A46F7D7092ECA538CC575C1BEC931E844F61FE55A601C602`；干净白名单包 `release/PixelBVR_v0.21_windows_x64.zip`（38,846,565 bytes，SHA-256 `143C4266FF22C8BDEFFC59D6799AFB0E91542E467DFAE3A5990728C012EBB578`）仅含 `PixelBVR.exe / README.txt / updates.txt / LICENSE / licenses/Godot-LICENSE.txt`。解压核对包内 exe 哈希一致、README.txt 首行 v0.21、headless 退出码 0；`project.godot` version 已为 v0.21，`README.txt`、`updates.txt`（首条 v0.21）、`README.md`、`VERSION.md` 已更新；`release/SHA256SUMS.txt` 顶部加入 v0.21，新增 `release/SHA256SUMS_v0.21.txt` 与 `release/V0.21_RELEASE_NOTES.md`。v0.20 及更早发布包保持不动；本地 `builds/windows/PixelBVR_android_preview.exe` 同步为同哈希 v0.21 构建（不随发布包发布）。回归：Godot 导入通过，主菜单/PvP 场景/最终导出版 headless 均退出码 0，AI 冒烟 `RESULT ALL PASS`；修复后预发布导出版已用真实鼠标从 Solo → PVP → START 进入双人分屏。

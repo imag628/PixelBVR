@@ -1,3 +1,5 @@
+v0.21
+修复了 PVP 模式点击 START 后闪退的问题；现在可正常进入本地双人分屏对战
 v0.20
 Solo → Classic → PVP：新增 PC 独占本地双人分屏模式；左右各 1280×1440 独立视角（世界北向上）、独立 HUD；P1/P2 同时游戏
 PVP 独立键位：P1 W/S/A/D + Space/F/E/R；P2 I/K/J/L + U/O/P/H；PVP KEY BINDINGS 可视化改键页，重复键/保留键拒绝，可恢复默认；独立 keybindings_pvp.cfg
