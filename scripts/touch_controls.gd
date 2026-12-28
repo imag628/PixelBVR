@@ -78,6 +78,8 @@ var _pause_menu: Control
 var _touches: Dictionary = {}
 var _steer_touch_index: int = -1
 var _active: bool = false
+## LAN flight-sandbox stage: keep throttle/steering, ignore weapon buttons.
+var weapons_locked: bool = false
 ## per-button opacity multiplier, animated while pressed/released
 var _button_fades: Dictionary = {}
 ## Steering touch pointers: dictionaries with position, alpha, fading.
@@ -386,6 +388,8 @@ func _end_steer_pointer() -> void:
 
 
 func _press_button(touch_index: int, button_id: String) -> void:
+	if weapons_locked and button_id in ["fire", "chaff", "chaff_right", "switch_weapon", "reload"]:
+		return
 	var was_held := _is_button_held(button_id)
 	_touches[touch_index] = button_id
 	_update_held_states()

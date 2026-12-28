@@ -1,8 +1,8 @@
 extends Node
 
-## Persistent LAN session (autoload). Stage 1: ENet direct-IP host/join,
-## handshake, official-only lobby selections and ready flags. Battle state
-## sync will be layered on top in the next stage.
+## Persistent LAN session (autoload). Stage 2: ENet direct-IP host/join,
+## official lobby, and a host-authoritative two-aircraft flight sandbox.
+## Weapons/damage sync is still disabled in this stage.
 
 signal state_changed
 signal lobby_changed
@@ -13,7 +13,7 @@ const DEFAULT_PORT: int = 7777
 const CONNECT_TIMEOUT_SECONDS: float = 8.0
 
 enum Role { NONE, HOST, CLIENT }
-enum Phase { IDLE, HOSTING, CONNECTING, LOBBY }
+enum Phase { IDLE, HOSTING, CONNECTING, LOBBY, MATCH }
 
 var role: int = Role.NONE
 var phase: int = Phase.IDLE
@@ -27,6 +27,9 @@ var host_aircraft_id: String = ""
 var host_ready: bool = false
 var client_aircraft_id: String = ""
 var client_ready: bool = false
+var match_seed: int = 0
+var remote_input: Dictionary = {}
+var battle_snapshot: Dictionary = {}
 
 var _connect_timeout: float = 0.0
 
@@ -72,6 +75,14 @@ func is_host() -> bool:
 
 func is_lobby() -> bool:
 	return phase == Phase.LOBBY
+
+
+func match_active() -> bool:
+	return phase == Phase.MATCH
+
+
+func can_start_match() -> bool:
+	return role == Role.HOST and phase == Phase.LOBBY and both_ready()
 
 
 func get_local_aircraft_id() -> String:
@@ -213,6 +224,9 @@ func leave() -> void:
 	phase = Phase.IDLE
 	last_error = ""
 	_connect_timeout = 0.0
+	match_seed = 0
+	remote_input.clear()
+	battle_snapshot.clear()
 	_reset_lobby()
 	if had_session:
 		lobby_changed.emit()
@@ -248,6 +262,9 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	if role != Role.HOST:
 		return
 	if peer_id == joined_peer_id:
+		if phase == Phase.MATCH:
+			_abort_match("CLIENT DISCONNECTED")
+			return
 		joined_peer_id = 0
 		pending_peer_id = 0
 		client_aircraft_id = host_aircraft_id if host_aircraft_id != "" else _default_official_aircraft()
@@ -283,7 +300,70 @@ func _on_connection_failed() -> void:
 
 func _on_server_disconnected() -> void:
 	if role == Role.CLIENT:
+		if phase == Phase.MATCH:
+			_abort_match("HOST DISCONNECTED")
+			return
 		_fail("HOST DISCONNECTED")
+
+
+func _abort_match(reason: String) -> void:
+	if phase != Phase.MATCH:
+		return
+	var tree := get_tree()
+	if tree != null:
+		tree.paused = false
+	leave()
+	last_error = reason
+	error_occurred.emit(reason)
+	state_changed.emit()
+	if tree != null:
+		tree.call_deferred("change_scene_to_file", "res://scenes/main_menu.tscn")
+
+
+func start_match() -> bool:
+	if not can_start_match():
+		return false
+	if joined_peer_id == 0:
+		return false
+	match_seed = (randi() & 0x7fffffff)
+	if match_seed == 0:
+		match_seed = 1
+	remote_input.clear()
+	battle_snapshot.clear()
+	phase = Phase.MATCH
+	_prepare_local_selection(host_aircraft_id, client_aircraft_id)
+	_rpc_start_match.rpc_id(joined_peer_id, host_aircraft_id, client_aircraft_id, match_seed)
+	state_changed.emit()
+	call_deferred("_enter_lan_battle")
+	return true
+
+
+func _prepare_local_selection(local_aircraft_id: String, remote_aircraft_id: String) -> void:
+	GameConfig.ai_vs_ai_mode = false
+	GameConfig.selected_player_aircraft_id = local_aircraft_id
+	GameConfig.selected_ai_aircraft_id = remote_aircraft_id
+	GameConfig.selected_player_aircraft_official = true
+	GameConfig.selected_ai_aircraft_official = true
+	GameConfig.selected_ai_difficulty_index = 1
+
+
+func _enter_lan_battle() -> void:
+	if phase != Phase.MATCH:
+		return
+	if get_tree() != null:
+		get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+
+func send_battle_input(payload: Dictionary) -> void:
+	if role != Role.CLIENT or phase != Phase.MATCH:
+		return
+	_rpc_client_battle_input.rpc_id(1, payload)
+
+
+func broadcast_battle_snapshot(snapshot: Dictionary) -> void:
+	if role != Role.HOST or phase != Phase.MATCH or joined_peer_id == 0:
+		return
+	_rpc_battle_snapshot.rpc_id(joined_peer_id, snapshot)
 
 
 func _handshake_error(protocol: int, game_version: String, config_hash: String) -> String:
@@ -430,3 +510,43 @@ func _rpc_lobby_state(snapshot: Dictionary) -> void:
 	_apply_snapshot(snapshot)
 	lobby_changed.emit()
 	state_changed.emit()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_start_match(host_id: String, client_id: String, seed_value: int) -> void:
+	if role != Role.CLIENT or phase != Phase.LOBBY:
+		return
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	host_aircraft_id = host_id
+	client_aircraft_id = client_id
+	match_seed = maxi(1, seed_value)
+	remote_input.clear()
+	battle_snapshot.clear()
+	phase = Phase.MATCH
+	_prepare_local_selection(client_aircraft_id, host_aircraft_id)
+	state_changed.emit()
+	call_deferred("_enter_lan_battle")
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _rpc_client_battle_input(payload: Dictionary) -> void:
+	if role != Role.HOST or phase != Phase.MATCH:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0 or sender != joined_peer_id:
+		return
+	remote_input = {
+		"steer": clampf(float(payload.get("steer", 0.0)), -1.0, 1.0),
+		"throttle": clampf(float(payload.get("throttle", 90.0)), 0.0, 100.0),
+		"afterburner": bool(payload.get("afterburner", false)),
+	}
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _rpc_battle_snapshot(snapshot: Dictionary) -> void:
+	if role != Role.CLIENT or phase != Phase.MATCH:
+		return
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	battle_snapshot = snapshot

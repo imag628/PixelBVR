@@ -2826,6 +2826,10 @@ func _lan_local_ready_rect() -> Rect2:
 	return Rect2(_lan_local_col_x(), 885.0, 320.0, 84.0)
 
 
+func _lan_start_rect() -> Rect2:
+	return _solo_start_rect()
+
+
 func _gui_input_lan(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var hover := ""
@@ -2843,6 +2847,8 @@ func _gui_input_lan(event: InputEvent) -> void:
 				hover = "aircraft"
 			elif LanNetwork.can_toggle_ready() and _lan_local_ready_rect().has_point(event.position):
 				hover = "ready"
+			elif LanNetwork.role == LanNetwork.Role.HOST and LanNetwork.phase == LanNetwork.Phase.LOBBY and _lan_start_rect().has_point(event.position):
+				hover = "start"
 		if hover != _lan_hover:
 			_lan_hover = hover
 			queue_redraw()
@@ -2878,6 +2884,15 @@ func _gui_input_lan(event: InputEvent) -> void:
 			_play_menu_click()
 			_lan_status = ""
 			LanNetwork.request_local_ready(not LanNetwork.get_local_ready())
+			_lan_hover = ""
+			queue_redraw()
+			get_viewport().set_input_as_handled()
+			return
+		if LanNetwork.role == LanNetwork.Role.HOST and LanNetwork.phase == LanNetwork.Phase.LOBBY and _lan_start_rect().has_point(event.position):
+			_play_menu_click()
+			if LanNetwork.can_start_match():
+				_lan_status = ""
+				LanNetwork.start_match()
 			_lan_hover = ""
 			queue_redraw()
 			get_viewport().set_input_as_handled()
@@ -2998,7 +3013,18 @@ func _draw_lan_session(white: Color, light: Color, dim: Color, heading: Color) -
 					var remote_ready := LanNetwork.client_ready if is_host_side else LanNetwork.host_ready
 					_draw_text("READY" if remote_ready else "NOT READY", Vector2(col_x, 900.0), 4.5, Color(0.72, 0.90, 0.78, 1.0) if remote_ready else dim)
 			_draw_text("SELECT AIRCRAFT TO CHANGE IT (UNREADIES YOUR SLOT)", Vector2(485.0, 1020.0), 3.0, dim)
-			_draw_text("BATTLE START: NEXT STAGE · HOST-AUTHORITATIVE SYNC" if not LanNetwork.both_ready() else "BOTH PLAYERS READY — BATTLE START NEXT STAGE", Vector2(485.0, 1062.0), 3.0, Color(0.72, 0.90, 0.78, 1.0) if LanNetwork.both_ready() else dim)
+			_draw_text("STAGE 2: HOST-AUTHORITATIVE FLIGHT SYNC · WEAPONS DISABLED", Vector2(485.0, 1062.0), 3.0, dim)
+			if is_host:
+				var start_rect := _lan_start_rect()
+				var start_enabled := LanNetwork.can_start_match()
+				var start_hovered := _lan_hover == "start"
+				if start_hovered and start_enabled:
+					draw_rect(start_rect, Color(0.10, 0.12, 0.15, 1.0), true)
+				draw_rect(start_rect, white if start_hovered and start_enabled else (white if start_enabled else Color(0.36, 0.38, 0.42, 1.0)), false, 3.0)
+				var start_width := UiFont.text_width("START", 8.0)
+				UiFont.draw_top_left(self, "START", start_rect.position + Vector2((start_rect.size.x - start_width) * 0.5, (start_rect.size.y - UiFont.pixel_height(8.0)) * 0.5), 8.0, white if start_enabled else Color(0.45, 0.48, 0.54, 1.0))
+			else:
+				_draw_text("WAITING FOR HOST TO START", Vector2(1535.0, 1240.0), 4.0, light if LanNetwork.both_ready() else dim)
 		else:
 			# Host waiting for (or handshaking) the client.
 			_draw_text("HOST (YOU)", Vector2(LAN_COL_LEFT_X, 645.0), 5.0, white)

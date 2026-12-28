@@ -37,6 +37,10 @@ func _enter_tree() -> void:
 	var enemy := get_node_or_null("BattleView/BattleViewport/World/EnemyFighter") as Node2D
 	if player == null or enemy == null:
 		return
+	if LanNetwork.match_active():
+		# LAN stage 2: right-side fighter is the remote human, not AI. The
+		# LanBattle node drives it from received client input on the host.
+		enemy.set("ai_enabled", false)
 	# Apply the per-battle aircraft selection before children become ready and
 	# load their aircraft JSON (Quickstart randomizes each side; Solo uses the
 	# player's selections). Official Solo selections use battle-only aliases so
@@ -68,6 +72,8 @@ func _enter_tree() -> void:
 	enemy.call("set_radar_target", player)
 	if not randomize_spawns:
 		return
+	if LanNetwork.match_active() and spawn_seed == 0:
+		spawn_seed = LanNetwork.match_seed
 	var rng := RandomNumberGenerator.new()
 	if spawn_seed == 0:
 		rng.randomize()
@@ -99,6 +105,10 @@ func _ready() -> void:
 	_player = get_node_or_null("BattleView/BattleViewport/World/PlayerFighter") as Node2D
 	_battle_view = get_node_or_null("BattleView") as Control
 	_touch_controls = get_node_or_null("TouchControls") as Control
+	if LanNetwork.match_active():
+		var lan_battle: Node = load("res://scripts/lan_battle.gd").new()
+		lan_battle.name = "LanBattle"
+		add_child(lan_battle)
 	if _is_ai_vs_ai_mode():
 		_attach_left_side_ai()
 

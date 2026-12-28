@@ -148,6 +148,8 @@ func _activate(index: int) -> void:
 
 
 func _restart_game() -> void:
+	if LanNetwork.match_active():
+		return
 	_menu_open = false
 	visible = false
 	if _ui_shake != null and _ui_shake.has_method("reset_offset"):
@@ -174,6 +176,8 @@ func _main_menu() -> void:
 
 
 func _return_to_main_menu() -> void:
+	if LanNetwork.match_active():
+		LanNetwork.leave()
 	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
 
 
