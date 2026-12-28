@@ -6,9 +6,9 @@ extends Node2D
 ## missile powered phase.
 
 @export var particle_size_px: float = 1.0
-@export var aircraft_spawn_radius_px: float = 3.0
-@export var aircraft_life_min_s: float = 1.05
-@export var aircraft_life_max_s: float = 1.8
+@export var aircraft_spawn_radius_px: float = 1.5
+@export var aircraft_life_min_s: float = 2.5
+@export var aircraft_life_max_s: float = 3.2
 @export var missile_spawn_radius_px: float = 2.0
 @export var missile_life_min_s: float = 2.0
 @export var missile_life_max_s: float = 2.6

@@ -1,3 +1,12 @@
+v0.13
+Aircrafts 配置页分为 CUSTOM / OFFICIAL 两页，可在游戏内编辑本地飞机/导弹条目、COPY AS CUSTOM、创建/删除自定义条目
+新增官方配置可视化网页工具 tools/official_editor.html（开发工具，不随发布包附带）
+Solo 和 Debug 的机型选择改为点击进入官方/自定义双栏列表
+新增 LAN 第一阶段：HOST / JOIN 直连、版本与官方配置哈希校验、大厅官方飞机选择与 READY 同步；完整联机对战尚未开放
+战斗区改为全屏，小地图/状态读数直接悬浮；PC 与安卓共用放大后的按钮、白框、小地图/读数、额外右侧 CHAFF、转向指针与两种告警环布局
+触屏按钮位置：屏幕左下油门，右侧从上到下为 CHAFF / SWITCH / RELOAD，右下 FIRE 上方另有 CHAFF，右上暂停
+移除飞机尾焰贴图与 aircraft JSON 的 visual.exhaust_sprite；飞机尾迹改为纯白粒子，寿命 2.5–3.2 秒、生成半径 1.5，密度随油门线性变化、加力为 100% 油门的 1.5 倍，并从飞机自身位置生成
+F-35A 使用新的机身贴图
 Android 早期预览版 v0.1.0（Debug，预发布）
 首个安卓早期测试包：arm64-v8a、debug 签名、开发包名 com.example.pixelbvr；尚未在真机验证，不是稳定版
 安卓端隐藏 AIRCRAFTS 与 LAN；首次启动默认开启 TOUCH MODE

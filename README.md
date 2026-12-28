@@ -672,3 +672,7 @@ Android 预设和此前导出的 APK 暂时保留，不删除也不作为当前�
 **修正尾迹从屏幕中央生成的错觉（2026-12-27）**：软跟随 CameraInertia 的稳态滞后约17世界像素，与旧尾焰尾部锚点(机身后方约18世界像素)几乎重合，因此虽然旧实现读取的是飞机 Visual 的世界变换，视觉上仍像在屏幕中心发射。现已删除尾部局部偏移，`FlightController._trail_emission_world_position()` 直接返回飞机自身 `global_position`，完全不读取相机；转向实测飞机屏幕位置(1320,752)、屏幕中心(1280,720)，新粒子位置与飞机世界坐标误差0、与相机中心有明显偏移。尾迹纯白/寿命/油门密度规则不变。PC、专用预览 exe 与 Android debug APK 均已重新导出，hash 见 VERSION；AI 冒烟通过。
 
 **左下 CHAFF/RELOAD 换热键位（2026-12-28）**：PC 与安卓共用布局中，油门右侧三键由上到下从 RELOAD/SWITCH/CHAFF 改为 CHAFF/SWITCH/RELOAD（y=924/1080/1236，x=339，320×140）；右侧 FIRE 上方额外 CHAFF 不变；README.txt 触屏说明已更新，命中测试全部通过。PC/预览 exe 重导出 2026-12-28 09:10:23，SHA-256 DB833EE18172E28C1FE8B31A3347C641B8D92820F23406FA965EF60E2EFD77D2；Android debug APK 本地重建 09:10:33，SHA-256 EFC593516B7052A826A4232FB9AD06C90FFF29BEEE3A369E9B4928FF9B11C96D；未改 Release。尾迹寿命当前为粒子系统全局参数，不在 aircraft JSON 中。
+
+**尾迹全局寿命/生成半径再调整（2026-12-28）**：保持为全局 `ParticleField` 参数；飞机粒子寿命 1.05–1.8s→2.5–3.2s，出生圆盘半径 3.0→1.5 世界像素；2000 样本实测寿命2.500347–3.199433s、最大半径1.499897。纯白、油门线性密度、加力×1.5、飞机 global_position 发射和线性淡出不变；AI冒烟通过，PC/预览/Android构建重导出，hash见VERSION。
+
+**v0.13 Windows 正式发布（2026-12-28）**：当前 Windows 版作为 v0.13 发布；project.godot 版本号→v0.13、README.txt 更新为当前功能说明、updates.txt 顶部新增 v0.13 更新日志。PC exe 导出 09:22:43 SHA-256 A7B9C42BE3FBF1D460C39549E0DCF52DA8FFE356BE7A0FF77000900EC64D2A5A；干净白名单打包 `release/PixelBVR_v0.13_windows_x64.zip`（38,778,493 bytes，SHA-256 A345BDE2A7188FF6609302957A539FC2D3D75F66D26F3D932E3717CFF3BEC7B6），仅含 exe/README.txt/updates.txt/LICENSE/licenses/Godot-LICENSE.txt；解压与 headless 启动校验通过；AI冒烟通过；旧 release 与 Android 预发布保持不动。
