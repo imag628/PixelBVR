@@ -23,6 +23,9 @@ var _radar: Node2D
 var _tracker: Node
 var _missile_manager: Node
 var _marker_scale: float = 1.0
+## Radar test mode uses the new multi-target radar instead of the legacy
+## single-target tracker marker. Null in every formal mode (old behavior kept).
+var _graded_radar: Node
 
 ## 5x5 white asterisk for friendly missiles, always screen-upright.
 const FRIENDLY_MISSILE_STAR := [
@@ -56,6 +59,11 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
+func set_graded_radar(radar_system: Node) -> void:
+	_graded_radar = radar_system
+	queue_redraw()
+
+
 func _draw() -> void:
 	var white := GamePalette.WHITE
 	draw_rect(Rect2(Vector2.ZERO, size), GamePalette.BLACK)
@@ -66,7 +74,9 @@ func _draw() -> void:
 	if _player != null:
 		if _radar != null:
 			_draw_radar_wedge(inner, white)
-		if _tracker != null:
+		if _graded_radar != null:
+			_draw_graded_targets(inner)
+		elif _tracker != null:
 			_draw_enemy_marker(inner, white)
 		if _missile_manager != null:
 			_draw_friendly_missiles(inner)
@@ -77,6 +87,63 @@ func _draw() -> void:
 	draw_rect(Rect2(0.0, size.y - border, size.x, border), white)
 	draw_rect(Rect2(0.0, border, border, maxf(size.y - border * 2.0, 0.0)), white)
 	draw_rect(Rect2(size.x - border, border, border, maxf(size.y - border * 2.0, 0.0)), white)
+
+
+func _draw_graded_targets(inner: Rect2) -> void:
+	if _graded_radar == null:
+		return
+	var snapshots: Array = _graded_radar.call("get_snapshots")
+	# Low levels first, matching the HUD's stacking intent; coincident targets
+	# are intentionally allowed to draw over one another.
+	for level_wanted in [1, 2, 3, 4]:
+		for snapshot in snapshots:
+			if int(snapshot.get("level", 1)) != level_wanted:
+				continue
+			var alpha := clampf(float(snapshot.get("alpha", 1.0)), 0.0, 1.0)
+			if alpha <= 0.0001:
+				continue
+			var color := Color(1.0, 1.0, 1.0, alpha)
+			var world_position: Vector2 = snapshot["position"]
+			var center := _world_to_minimap(world_position, inner)
+			match level_wanted:
+				1:
+					_draw_graded_hollow_circle(center, color)
+				2, 3:
+					_draw_graded_filled_circle(center, color)
+				4:
+					_draw_graded_cross(center, color)
+			if bool(snapshot.get("is_cursor", false)):
+				_draw_graded_cursor_bars(center, color)
+
+
+func _draw_graded_hollow_circle(center: Vector2, color: Color) -> void:
+	# Centre-line radius 4.5 * marker_scale with the existing cross line width.
+	# Outer radius is therefore 5.5 * marker_scale, slightly under the cross 7.5.
+	draw_arc(center, 4.5 * _marker_scale, 0.0, TAU, 32, color, 2.0 * _marker_scale, false)
+
+
+func _draw_graded_filled_circle(center: Vector2, color: Color) -> void:
+	draw_circle(center, 5.5 * _marker_scale, color)
+
+
+func _draw_graded_cross(center: Vector2, color: Color) -> void:
+	var half := 6.0 * _marker_scale
+	draw_line(center - Vector2(half, 0.0), center + Vector2(half, 0.0), color, 2.0 * _marker_scale, false)
+	draw_line(center - Vector2(0.0, half), center + Vector2(0.0, half), color, 2.0 * _marker_scale, false)
+
+
+func _draw_graded_cursor_bars(center: Vector2, color: Color) -> void:
+	# Fixed positions shared by circle and cross: +-9 * marker_scale centres.
+	var half_length := 6.0 * _marker_scale
+	var width := 2.0 * _marker_scale
+	for offset_y in [-9.0 * _marker_scale, 9.0 * _marker_scale]:
+		draw_line(
+			center + Vector2(-half_length, offset_y),
+			center + Vector2(half_length, offset_y),
+			color,
+			width,
+			false
+		)
 
 
 func _draw_enemy_marker(inner: Rect2, white: Color) -> void:

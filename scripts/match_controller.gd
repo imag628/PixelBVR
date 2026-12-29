@@ -16,6 +16,15 @@ extends Control
 ## target persists after release so the aircraft can finish turning to it.
 const TOUCH_TARGET_DEADZONE_PX := 24.0
 const DEBUG_VIEW_SCRIPT := preload("res://scripts/debug_view_controller.gd")
+const RADAR_SYSTEM_SCRIPT := preload("res://scripts/radar_system.gd")
+const RADAR_MARKS_SCRIPT := preload("res://scripts/radar_marks_world.gd")
+const RADAR_READOUT_SCRIPT := preload("res://scripts/radar_readout_hud.gd")
+## Debug -> RADAR TEST fixed layout (world kilometres, accepted by the user).
+const RADAR_TEST_PLAYER_KM := Vector2(20.0, 50.0)
+const RADAR_TEST_ENEMY_KM: Array[Vector2] = [
+	Vector2(50.0, 32.0), Vector2(56.0, 50.0), Vector2(46.0, 68.0),
+]
+const RADAR_TEST_CRUISE_KMH := 700.0
 
 @export var randomize_spawns: bool = true
 ## Local PvP owns its own PLAYER 1/2 WINS overlay; disable this single-player
@@ -34,6 +43,8 @@ var _player: Node2D
 var _battle_view: Control
 var _mouse_touch_held: bool = false
 var _touch_controls: Control
+var _extra_enemies: Array[Node2D] = []
+var _new_radar_system: Node
 
 
 func _enter_tree() -> void:
@@ -44,6 +55,8 @@ func _enter_tree() -> void:
 	if LanNetwork.match_active():
 		# LAN stage 2: right-side fighter is the remote human, not AI. The
 		# LanBattle node drives it from received client input on the host.
+		enemy.set("ai_enabled", false)
+	if _is_radar_test_mode():
 		enemy.set("ai_enabled", false)
 	# Apply the per-battle aircraft selection before children become ready and
 	# load their aircraft JSON (Quickstart randomizes each side; Solo uses the
@@ -74,6 +87,9 @@ func _enter_tree() -> void:
 	# one the other as its nose-radar target before any _ready/physics runs.
 	player.call("set_radar_target", enemy)
 	enemy.call("set_radar_target", player)
+	if _is_radar_test_mode():
+		_setup_radar_test_spawn(player, enemy)
+		return
 	if not randomize_spawns:
 		return
 	if LanNetwork.match_active() and spawn_seed == 0:
@@ -113,7 +129,9 @@ func _ready() -> void:
 		var lan_battle: Node = load("res://scripts/lan_battle.gd").new()
 		lan_battle.name = "LanBattle"
 		add_child(lan_battle)
-	if settlement_enabled and not _is_ai_vs_ai_mode():
+	if _is_radar_test_mode():
+		_setup_radar_test_runtime()
+	if settlement_enabled and not _is_ai_vs_ai_mode() and not _is_radar_test_mode():
 		var result_controller: Node = load("res://scripts/match_result_controller.gd").new()
 		result_controller.name = "MatchResultController"
 		add_child(result_controller)
@@ -135,11 +153,126 @@ func _setup_debug_view() -> void:
 	var enemy := world.get_node_or_null("EnemyFighter") as Node2D
 	if camera == null or enemy == null:
 		return
+	var planes: Array = [_player, enemy]
+	planes.append_array(_extra_enemies)
+	var labels: Array[String] = ["本机", "敌机"]
+	if _is_radar_test_mode() and _extra_enemies.size() == 2:
+		labels = ["本机", "敌机 1", "敌机 2", "敌机 3"]
+	var views: Array = []
+	for index in range(planes.size()):
+		views.append([index])
+	views.append([-1])
 	var controller := DEBUG_VIEW_SCRIPT.new()
 	controller.name = "DebugViewController"
 	add_child(controller)
-	# One camera: own aircraft -> the other aircraft -> whole map -> own.
-	controller.call("setup", [camera], [_player, enemy], [[0], [1], [-1]], ["本机", "敌机"])
+	# One camera: own aircraft -> each other aircraft -> whole map -> own.
+	# RADAR TEST starts at index 0 (the human player on the left).
+	controller.call("setup", [camera], planes, views, labels)
+
+
+func _is_radar_test_mode() -> bool:
+	return bool(GameConfig.radar_test_mode)
+
+
+func _km_position(km: Vector2) -> Vector2:
+	return Vector2(GameUnits.km_to_world_pixels(km.x), GameUnits.km_to_world_pixels(km.y))
+
+
+func _rotation_facing_point(from_position: Vector2, to_position: Vector2) -> float:
+	var direction := to_position - from_position
+	if direction.length_squared() <= 0.000001:
+		return 0.0
+	return direction.normalized().angle() + PI * 0.5
+
+
+func _setup_radar_test_spawn(player: Node2D, enemy: Node2D) -> void:
+	# Player is manually flown on the left and faces right across the map.
+	# The base EnemyFighter is the first cruise target; two more are cloned in
+	# _ready, after the base node exists. All three face the player's spawn
+	# point and hold a straight 700 km/h course with no AI.
+	var player_pos := _km_position(RADAR_TEST_PLAYER_KM)
+	player.position = player_pos
+	player.rotation = PI * 0.5
+	player.set("speed_kmh", RADAR_TEST_CRUISE_KMH)
+	player.set("throttle_percent", 90.0)
+	player.set("afterburner", false)
+	player.set("straight_cruise_speed_kmh", 0.0)
+	var enemy_pos := _km_position(RADAR_TEST_ENEMY_KM[0])
+	enemy.position = enemy_pos
+	enemy.rotation = _rotation_facing_point(enemy_pos, player_pos)
+	enemy.set("straight_cruise_speed_kmh", RADAR_TEST_CRUISE_KMH)
+	enemy.set("speed_kmh", RADAR_TEST_CRUISE_KMH)
+	enemy.set("throttle_percent", 90.0)
+	enemy.set("afterburner", false)
+
+
+func _setup_radar_test_runtime() -> void:
+	var world := get_node_or_null("BattleView/BattleViewport/World")
+	if world == null or _player == null:
+		return
+	var base_enemy := world.get_node_or_null("EnemyFighter") as Node2D
+	if base_enemy == null:
+		return
+	_extra_enemies = []
+	for index in range(1, RADAR_TEST_ENEMY_KM.size()):
+		var clone := base_enemy.duplicate() as Node2D
+		if clone == null:
+			continue
+		clone.name = "EnemyFighter%d" % (index + 1)
+		clone.set("ai_enabled", false)
+		clone.set("ai_controlled", true)
+		clone.set("player_path", NodePath("../PlayerFighter"))
+		clone.set("aircraft_id", str(base_enemy.get("aircraft_id")))
+		var enemy_position := _km_position(RADAR_TEST_ENEMY_KM[index])
+		clone.position = enemy_position
+		clone.rotation = _rotation_facing_point(enemy_position, _player.global_position)
+		clone.set("straight_cruise_speed_kmh", RADAR_TEST_CRUISE_KMH)
+		clone.set("speed_kmh", RADAR_TEST_CRUISE_KMH)
+		clone.set("throttle_percent", 90.0)
+		clone.set("afterburner", false)
+		world.add_child(clone)
+		# add_child triggers _ready; reassert the fixed test pose/speed.
+		clone.position = enemy_position
+		clone.rotation = _rotation_facing_point(enemy_position, _player.global_position)
+		clone.set("speed_kmh", RADAR_TEST_CRUISE_KMH)
+		_extra_enemies.append(clone)
+
+	_new_radar_system = RADAR_SYSTEM_SCRIPT.new()
+	_new_radar_system.name = "RadarSystem"
+	world.add_child(_new_radar_system)
+	var targets: Array = [base_enemy]
+	targets.append_array(_extra_enemies)
+	_new_radar_system.call("set_targets", targets)
+
+	# The legacy single-target lock HUD/RWR would show stale 1v1 data here.
+	var old_lock_bearing := world.get_node_or_null("LockBearing") as CanvasItem
+	if old_lock_bearing != null:
+		old_lock_bearing.visible = false
+		old_lock_bearing.set_process(false)
+	var old_lock_hud := get_node_or_null("LockHud") as CanvasItem
+	if old_lock_hud != null:
+		old_lock_hud.visible = false
+		old_lock_hud.set_process(false)
+	var old_rwr := world.get_node_or_null("RwrHud") as CanvasItem
+	if old_rwr != null:
+		old_rwr.visible = false
+		old_rwr.set_process(false)
+	var minimap := get_node_or_null("Minimap")
+	if minimap != null and minimap.has_method("set_graded_radar"):
+		minimap.call("set_graded_radar", _new_radar_system)
+
+	var marks := RADAR_MARKS_SCRIPT.new()
+	marks.name = "RadarMarksWorld"
+	marks.set("player_path", NodePath("../PlayerFighter"))
+	marks.set("radar_system_path", NodePath("../RadarSystem"))
+	marks.set("z_index", 10)
+	world.add_child(marks)
+
+	var readout := RADAR_READOUT_SCRIPT.new()
+	readout.name = "RadarReadoutHud"
+	readout.set("player_path", NodePath("../BattleView/BattleViewport/World/PlayerFighter"))
+	readout.set("radar_system_path", NodePath("../BattleView/BattleViewport/World/RadarSystem"))
+	add_child(readout)
 
 
 func _is_ai_vs_ai_mode() -> bool:

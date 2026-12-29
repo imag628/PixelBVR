@@ -79,15 +79,16 @@ func _draw() -> void:
 	# the field therefore shifts when the value gains a digit.
 	# At full afterburner the white THR label stays, and only the numeric field
 	# is replaced by a red "AB".
-	var speed_line := "SPD %s KM/H" % _pad_with_blanks(speed, 4)
+	var speed_line := Loc.t("SPD %s KM/H", [_pad_with_blanks(speed, 4)])
 	var lines: Array = []
 	lines.append(speed_line)
 	if afterburner:
 		# THR and its value sit one column further right than the previous
 		# layout: AB starts at column 6, aligned with the speed tens/units.
-		lines.append([["THR   ", GamePalette.WHITE], ["AB", GamePalette.DARK_RED]])
+		lines.append([[Loc.t("THR   "), GamePalette.WHITE], [Loc.t("AB"), GamePalette.DARK_RED]])
 	else:
-		lines.append("THR  %s" % _pad_with_blanks(throttle, 3))
+		lines.append(Loc.t("THR  %s", [_pad_with_blanks(throttle, 3)]))
+	var line_pitch := pixel_scale * (9.0 if Loc.is_zh() else 8.0)
 	var y := 0.0
 	for line in lines:
 		# SPD/THR labels start one cell in, aligning with MSL/GUN labels after
@@ -101,7 +102,7 @@ func _draw() -> void:
 				x += UiFont.text_width(str(span[0]), pixel_scale)
 		else:
 			_draw_text(line, Vector2(label_x, y), GamePalette.WHITE)
-		y += 8.0 * pixel_scale
+		y += line_pitch
 	# The arrow marks the selected weapon. GUN keeps its label during reload:
 	# it displays the remaining seconds and blinks on/off every 0.25 s. There is
 	# deliberately no TEMP column in this left status readout.
@@ -115,17 +116,17 @@ func _draw() -> void:
 			var remaining := float(state.get("reload_remaining", 0.0))
 			# Two spaces after GUN put the value in column 6, the same column as
 			# the missile count above (after the marker column in column 0).
-			gun_text = "GUN  %.1fs" % remaining
+			gun_text = Loc.t("GUN  %.1fs", [remaining])
 			gun_blink_visible = int(floor(remaining / 0.25)) % 2 == 0
 		else:
 			# Right-align the ammo count in the same three-digit slot as the
 			# 100-round default, so two-digit values shift right by one cell and
 			# share the right edge of the MSL/CHF value columns.
 			gun_text = _format_gun_ammo_text(int(state.get("ammo", 0)))
-	_draw_weapon_row(y, missile_selected, "MSL  %d/%d" % [missile, max_missile], true)
-	y += 8.0 * pixel_scale
+	_draw_weapon_row(y, missile_selected, Loc.t("MSL  %d/%d", [missile, max_missile]), true)
+	y += line_pitch
 	_draw_weapon_row(y, cannon_selected, gun_text, gun_blink_visible)
-	y += 8.0 * pixel_scale
+	y += line_pitch
 	# Chaff: remaining count only (no "/max"), aligned with the other values.
 	_draw_text(get_chaff_text(), Vector2(UiFont.text_width("> ", pixel_scale), y), GamePalette.WHITE)
 
@@ -134,13 +135,13 @@ func get_chaff_text() -> String:
 	var remaining := 0
 	if _chaff_field != null and is_instance_valid(_chaff_field):
 		remaining = int(_chaff_field.call("get_remaining_charges", chaff_owner))
-	return "CHF   %d" % remaining
+	return Loc.t("CHF   %d", [remaining])
 
 
 func _format_gun_ammo_text(ammo: int) -> String:
 	# Keep the three-digit ammo slot right-aligned: 100 stays put, while 99/0
 	# shift right to share the same value-column right edge as MSL/CHF.
-	return "GUN  %3d" % maxi(ammo, 0)
+	return Loc.t("GUN  %3d", [maxi(ammo, 0)])
 
 
 func _draw_weapon_row(y: float, selected: bool, text: String, show_text: bool) -> void:

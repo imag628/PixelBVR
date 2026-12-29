@@ -240,6 +240,32 @@ func get_chaff_factor(missile_position: Vector2, radar_range_km: float, missile_
 	return clampf(factor, minimum_chaff_factor, 1.0)
 
 
+## New-radar chaff rule: count every cloud whose disc touches the +-7.5 degree
+## corridor around the line from the observer to the target. There is no
+## distance limit; a disc edge grazing the corridor counts, and an observer
+## inside a cloud counts every direction as covered. Ownership is ignored.
+func get_target_chaff_factor(observer_position: Vector2, target_position: Vector2) -> float:
+	var to_target := target_position - observer_position
+	if to_target.is_zero_approx():
+		return 1.0
+	var target_direction := to_target.normalized()
+	var half_angle := deg_to_rad(7.5)
+	var factor := 1.0
+	for cloud in _clouds:
+		var radius_world := GameUnits.km_to_world_pixels(_cloud_radius_km(cloud))
+		var to_cloud: Vector2 = cloud["position"] - observer_position
+		var cloud_distance := to_cloud.length()
+		if cloud_distance <= radius_world + 0.0001:
+			# Observer is inside (or touching) the cloud: all directions covered.
+			factor *= (1.0 - strength_per_cloud * _cloud_weight(cloud))
+			continue
+		var angular_radius := asin(clampf(radius_world / cloud_distance, 0.0, 1.0))
+		var angular_distance := absf(wrapf(target_direction.angle_to(to_cloud), -PI, PI))
+		if angular_distance <= half_angle + angular_radius + 0.0001:
+			factor *= (1.0 - strength_per_cloud * _cloud_weight(cloud))
+	return clampf(factor, minimum_chaff_factor, 1.0)
+
+
 func _draw() -> void:
 	if _clouds.is_empty():
 		return

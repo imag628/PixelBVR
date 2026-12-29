@@ -14,6 +14,7 @@ config/icon="res://assets/icon_bvr.png"
 
 [autoload]
 
+Loc="*res://scripts/localization.gd"
 UiFont="*res://scripts/ui_font.gd"
 LanNetwork="*res://scripts/lan_network.gd"
 

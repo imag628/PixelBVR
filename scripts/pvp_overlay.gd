@@ -123,7 +123,7 @@ func get_button_rect(index: int) -> Rect2:
 
 func _title() -> String:
 	if _mode == Mode.RESULT:
-		return "PLAYER %d WINS" % (_winner_index + 1)
+		return Loc.t("PLAYER %d WINS", [_winner_index + 1])
 	if _mode == Mode.MISSION:
 		return "MISSION ACCOMPLISHED"
 	return "PAUSED"

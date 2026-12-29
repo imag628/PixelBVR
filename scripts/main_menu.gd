@@ -67,10 +67,11 @@ const SETTINGS_SLIDER_Y := 610.0
 const SETTINGS_DISPLAY_BUTTON := Rect2(485.0, 760.0, 520.0, 86.0)
 const SETTINGS_TOUCH_TOGGLE := Rect2(1000.0, 884.0, 250.0, 68.0)
 const SETTINGS_KEYS_BUTTON := Rect2(440.0, 1022.0, 900.0, 72.0)
-const SETTINGS_BACK_RECT := Rect2(440.0, 1160.0, 300.0, 70.0)
+const SETTINGS_LANGUAGE_BUTTON := Rect2(1000.0, 1134.0, 480.0, 68.0)
+const SETTINGS_BACK_RECT := Rect2(440.0, 1290.0, 300.0, 70.0)
 const KEYS_HEADER_Y := 430.0
-const KEYS_LIST_START_Y := 500.0
-const KEYS_ROW_HEIGHT := 74.0
+const KEYS_LIST_START_Y := 492.0
+const KEYS_ROW_HEIGHT := 66.0
 const KEYS_ARROW_X := 430.0
 const KEYS_LABEL_X := 500.0
 const KEYS_KEYBOX_X := 1420.0
@@ -195,6 +196,7 @@ var _debug_left_aircraft_official: bool = false
 var _debug_right_aircraft_official: bool = false
 var _debug_left_difficulty_index: int = 1
 var _debug_right_difficulty_index: int = 1
+var _debug_selected_mode: String = "ai_vs_ai"
 var _aircrafts_focus_list: int = 0
 var _aircrafts_selected: Array[int] = [0, 0]
 var _aircrafts_scrolls: Array[float] = [0.0, 0.0]
@@ -378,10 +380,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			if key == KEY_ESCAPE or key == KEY_BACKSPACE:
 				_return_to_main()
 			elif key == KEY_UP or key == KEY_W:
-				_debug_focus = posmod(_debug_focus - 1, 7)
+				_debug_focus = posmod(_debug_focus - 1, 8)
 				queue_redraw()
 			elif key == KEY_DOWN or key == KEY_S:
-				_debug_focus = posmod(_debug_focus + 1, 7)
+				_debug_focus = posmod(_debug_focus + 1, 8)
 				queue_redraw()
 			elif key == KEY_LEFT or key == KEY_A:
 				_debug_adjust(_debug_focus, -1)
@@ -398,7 +400,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_settings_focus = maxi(0, _settings_focus - 1)
 				queue_redraw()
 			elif key == KEY_DOWN or key == KEY_S:
-				_settings_focus = mini(4, _settings_focus + 1)
+				_settings_focus = mini(5, _settings_focus + 1)
 				queue_redraw()
 			elif key == KEY_LEFT or key == KEY_A:
 				_settings_adjust(-1)
@@ -722,7 +724,7 @@ func _enter_debug_page() -> void:
 	if not GameSettings.debug_mode:
 		return
 	_page = Page.DEBUG
-	_debug_focus = 0
+	_debug_focus = 0 if _debug_selected_mode == "ai_vs_ai" else 1
 	_debug_left_difficulty_index = clampi(_debug_left_difficulty_index, 0, DIFFICULTIES.size() - 1)
 	_debug_right_difficulty_index = clampi(_debug_right_difficulty_index, 0, DIFFICULTIES.size() - 1)
 	queue_redraw()
@@ -1173,7 +1175,7 @@ func _make_lan_line_edit(edit_name: String, initial: String, max_length: int, re
 
 func _create_lan_line_edits() -> void:
 	_lan_name_edit = _make_lan_line_edit("LanNameEdit", LanNetwork.local_name, LanNetwork.MAX_NAME_LENGTH, LAN_NAME_EDIT_RECT)
-	_lan_name_edit.placeholder_text = "YOUR NAME"
+	_lan_name_edit.placeholder_text = Loc.t("YOUR NAME")
 	_lan_name_edit.text_submitted.connect(_on_lan_line_submitted.bind(2))
 	add_child(_lan_name_edit)
 	_lan_ip_edit = _make_lan_line_edit("LanHostIpEdit", "127.0.0.1", 64, LAN_IP_EDIT_RECT)
@@ -1308,7 +1310,7 @@ func _config_display_name() -> String:
 func _config_subtitle() -> String:
 	var type_name := "AIRCRAFT" if _config_list == 0 else "MISSILE"
 	var kind_name := "OFFICIAL" if _config_official else "CUSTOM"
-	return "%s   /   %s   /   %d PARAMETERS   /   %s" % [type_name, _config_item_id, _config_entries.size(), kind_name]
+	return Loc.t("%s   /   %s   /   %d PARAMETERS   /   %s", [Loc.t(type_name), _config_item_id, _config_entries.size(), Loc.t(kind_name)])
 
 
 func _config_revalidate() -> Dictionary:
@@ -1513,11 +1515,15 @@ func _gui_input_config(event: InputEvent) -> void:
 
 
 func _debug_ai_rect() -> Rect2:
-	return Rect2(440.0, 520.0, 760.0, 90.0)
+	return Rect2(440.0, 496.0, 760.0, 96.0)
+
+
+func _debug_radar_rect() -> Rect2:
+	return Rect2(440.0, 660.0, 760.0, 96.0)
 
 
 func _debug_back_rect() -> Rect2:
-	return Rect2(440.0, 712.0, 500.0, 76.0)
+	return Rect2(440.0, 864.0, 500.0, 76.0)
 
 
 func _debug_aircraft_name(side: int) -> String:
@@ -1545,24 +1551,26 @@ func _debug_difficulty_rect(side: int) -> Rect2:
 func _debug_slot_at(position: Vector2) -> int:
 	if _debug_ai_rect().has_point(position):
 		return 0
-	if _debug_aircraft_rect(0).has_point(position):
+	if _debug_radar_rect().has_point(position):
 		return 1
-	if _debug_difficulty_rect(0).has_point(position):
+	if _debug_aircraft_rect(0).has_point(position):
 		return 2
-	if _debug_aircraft_rect(1).has_point(position):
+	if _debug_difficulty_rect(0).has_point(position):
 		return 3
-	if _debug_difficulty_rect(1).has_point(position):
+	if _debug_aircraft_rect(1).has_point(position):
 		return 4
-	if _solo_start_rect().has_point(position):
+	if _debug_difficulty_rect(1).has_point(position):
 		return 5
-	if _debug_back_rect().has_point(position):
+	if _solo_start_rect().has_point(position):
 		return 6
+	if _debug_back_rect().has_point(position):
+		return 7
 	return -1
 
 
 func _debug_adjust(focus: int, direction: int) -> void:
-	if focus == 2 or focus == 4:
-		if focus == 2:
+	if focus == 3 or focus == 5:
+		if focus == 3:
 			_debug_left_difficulty_index = posmod(_debug_left_difficulty_index + direction, DIFFICULTIES.size())
 		else:
 			_debug_right_difficulty_index = posmod(_debug_right_difficulty_index + direction, DIFFICULTIES.size())
@@ -1581,11 +1589,11 @@ func _gui_input_debug(event: InputEvent) -> void:
 		if hit < 0:
 			return
 		_debug_focus = hit
-		if hit == 1 or hit == 3:
+		if hit == 2 or hit == 4:
 			_play_menu_click()
-			_open_solo_aircraft_picker(0 if hit == 1 else 1, 1)
-		elif hit == 2 or hit == 4:
-			var rect := _debug_difficulty_rect(0 if hit == 2 else 1)
+			_open_solo_aircraft_picker(0 if hit == 2 else 1, 1)
+		elif hit == 3 or hit == 5:
+			var rect := _debug_difficulty_rect(0 if hit == 3 else 1)
 			var rel_x: float = float(event.position.x) - rect.position.x
 			if rel_x < 70.0:
 				_debug_adjust(hit, -1)
@@ -1593,8 +1601,12 @@ func _gui_input_debug(event: InputEvent) -> void:
 				_debug_adjust(hit, 1)
 			else:
 				_play_menu_click()
-		elif hit == 5 or hit == 6:
+		elif hit == 6 or hit == 7:
 			_debug_activate()
+		elif hit == 0 or hit == 1:
+			_debug_selected_mode = "ai_vs_ai" if hit == 0 else "radar_test"
+			_play_menu_click()
+			queue_redraw()
 		else:
 			_play_menu_click()
 		get_viewport().set_input_as_handled()
@@ -1604,20 +1616,28 @@ func _debug_activate() -> void:
 	match _debug_focus:
 		0:
 			_play_menu_click()
-			_debug_focus = 1
+			_debug_selected_mode = "ai_vs_ai"
+			_debug_focus = 2
 			queue_redraw()
-		1, 3:
+		1:
 			_play_menu_click()
-			_open_solo_aircraft_picker(0 if _debug_focus == 1 else 1, 1)
+			_debug_selected_mode = "radar_test"
+			_debug_focus = 2
+			queue_redraw()
 		2, 4:
+			_play_menu_click()
+			_open_solo_aircraft_picker(0 if _debug_focus == 2 else 1, 1)
+		3, 5:
 			_debug_adjust(_debug_focus, 1)
-		5, 6:
-			if _debug_focus == 5:
-				_play_menu_click()
+		6:
+			_play_menu_click()
+			if _debug_selected_mode == "radar_test":
+				_start_radar_test()
+			else:
 				_start_ai_vs_ai()
-			elif _debug_focus == 6:
-				_play_menu_click()
-				_return_to_main()
+		7:
+			_play_menu_click()
+			_return_to_main()
 		_:
 			_start_ai_vs_ai()
 
@@ -1635,8 +1655,10 @@ func _settings_slot_at(position: Vector2) -> int:
 		return 2
 	if SETTINGS_KEYS_BUTTON.has_point(position):
 		return 3
-	if SETTINGS_BACK_RECT.has_point(position):
+	if SETTINGS_LANGUAGE_BUTTON.has_point(position):
 		return 4
+	if SETTINGS_BACK_RECT.has_point(position):
+		return 5
 	return -1
 
 
@@ -1650,6 +1672,8 @@ func _settings_adjust(direction: int) -> void:
 		_toggle_fullscreen()
 	elif _settings_focus == 2:
 		_toggle_touch_mode()
+	elif _settings_focus == 4:
+		_toggle_language()
 
 
 func _settings_activate() -> void:
@@ -1661,6 +1685,8 @@ func _settings_activate() -> void:
 		3:
 			_enter_keybindings()
 		4:
+			_toggle_language()
+		5:
 			_play_menu_click()
 			_return_to_main()
 
@@ -1676,6 +1702,15 @@ func _toggle_touch_mode() -> void:
 	_play_menu_click()
 	GameSettings.set_touch_mode(not GameSettings.touch_mode)
 	GameSettings.save_settings()
+	queue_redraw()
+
+
+func _toggle_language() -> void:
+	_play_menu_click()
+	var next_language := "en" if Loc.get_language() == "zh_CN" else "zh_CN"
+	GameSettings.set_ui_language(next_language)
+	if _lan_name_edit != null:
+		_lan_name_edit.placeholder_text = Loc.t("YOUR NAME")
 	queue_redraw()
 
 
@@ -1781,6 +1816,7 @@ func _start_battle() -> void:
 		return
 	_play_menu_click()
 	GameConfig.ai_vs_ai_mode = false
+	GameConfig.radar_test_mode = false
 	_begin_battle(_difficulty_index)
 
 
@@ -1808,6 +1844,7 @@ func _start_quickstart() -> void:
 	if _battle_start_pending:
 		return
 	GameConfig.ai_vs_ai_mode = false
+	GameConfig.radar_test_mode = false
 	_pick_random_aircraft_ids()
 	_difficulty_index = clampi(GameSettings.last_classic_1v1_difficulty_index, 0, DIFFICULTIES.size() - 1)
 	_begin_battle(_difficulty_index)
@@ -1821,6 +1858,23 @@ func _start_ai_vs_ai() -> void:
 	if _battle_start_pending:
 		return
 	GameConfig.ai_vs_ai_mode = true
+	GameConfig.radar_test_mode = false
+	GameConfig.selected_player_aircraft_id = _debug_left_aircraft_id
+	GameConfig.selected_ai_aircraft_id = _debug_right_aircraft_id
+	GameConfig.selected_player_aircraft_official = _debug_left_aircraft_official
+	GameConfig.selected_ai_aircraft_official = _debug_right_aircraft_official
+	GameConfig.selected_player_ai_difficulty_index = clampi(_debug_left_difficulty_index, 0, 3)
+	_begin_battle(clampi(_debug_right_difficulty_index, 0, 3), false)
+
+
+func _start_radar_test() -> void:
+	## Debug → RADAR TEST: the human player is on the left; three straight
+	## 700 km/h no-AI cruise targets are on the right. The new player radar is
+	## mounted only in this debug battle.
+	if _battle_start_pending:
+		return
+	GameConfig.ai_vs_ai_mode = false
+	GameConfig.radar_test_mode = true
 	GameConfig.selected_player_aircraft_id = _debug_left_aircraft_id
 	GameConfig.selected_ai_aircraft_id = _debug_right_aircraft_id
 	GameConfig.selected_player_aircraft_official = _debug_left_aircraft_official
@@ -2087,7 +2141,7 @@ func _close_solo_aircraft_picker() -> void:
 		_pvp_hover = ""
 	elif _solo_pick_context == 1:
 		_page = Page.DEBUG
-		_debug_focus = 1 if _solo_pick_side == 0 else 3
+		_debug_focus = 2 if _solo_pick_side == 0 else 4
 	else:
 		_page = Page.SOLO
 		_solo_hover = ""
@@ -2159,7 +2213,7 @@ func _choose_solo_aircraft(list: int, index: int) -> void:
 			_debug_right_aircraft_id = id
 			_debug_right_aircraft_official = list == 0
 		_page = Page.DEBUG
-		_debug_focus = 1 if _solo_pick_side == 0 else 3
+		_debug_focus = 2 if _solo_pick_side == 0 else 4
 	else:
 		if _solo_pick_side == 0:
 			GameConfig.selected_player_aircraft_id = id
@@ -2287,20 +2341,29 @@ func _draw_debug_page() -> void:
 	# sizes (pixel_scale 8 -> 64px font, cap height 48px; scale 4 -> 24px cap).
 	_draw_text("DEBUG", Vector2(485.0, 410.0), 8.0, white)
 	if _debug_focus == 0:
-		_draw_text(">", Vector2(465.0, 520.0), 8.0, white)
-	_draw_text("AI VS AI", Vector2(535.0, 520.0), 8.0, white if _debug_focus == 0 else light)
-	_draw_text("AI CONTROLS BOTH SIDES", Vector2(535.0, 584.0), 4.0, dim)
-	_draw_text("CLASSIC 1V1 SPECTATE", Vector2(535.0, 616.0), 4.0, dim)
-	if _debug_focus == 6:
-		_draw_text(">", Vector2(465.0, 712.0), 8.0, white)
-	_draw_text("BACK", Vector2(535.0, 712.0), 8.0, white if _debug_focus == 6 else light)
+		_draw_text(">", Vector2(465.0, 510.0), 8.0, white)
+	_draw_text("AI VS AI", Vector2(535.0, 510.0), 8.0, white if (_debug_focus == 0 or _debug_selected_mode == "ai_vs_ai") else light)
+	_draw_text("AI CONTROLS BOTH SIDES", Vector2(535.0, 582.0), 4.0, dim)
+	_draw_text("CLASSIC 1V1 SPECTATE", Vector2(535.0, 622.0), 4.0, dim)
+	if _debug_focus == 1:
+		_draw_text(">", Vector2(465.0, 676.0), 8.0, white)
+	_draw_text("RADAR TEST", Vector2(535.0, 676.0), 8.0, white if (_debug_focus == 1 or _debug_selected_mode == "radar_test") else light)
+	_draw_text("PLAYER LEFT · 3 CRUISE TARGETS", Vector2(535.0, 748.0), 4.0, dim)
+	_draw_text("NEW RADAR · Q CYCLE / X LOCK", Vector2(535.0, 788.0), 4.0, dim)
+	if _debug_focus == 7:
+		_draw_text(">", Vector2(465.0, 870.0), 8.0, white)
+	_draw_text("BACK", Vector2(535.0, 870.0), 8.0, white if _debug_focus == 7 else light)
 	# Divider between the debug-mode list and the two-side options panel.
-	draw_line(Vector2(1190.0, 430.0), Vector2(1190.0, 820.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
+	draw_line(Vector2(1190.0, 430.0), Vector2(1190.0, 954.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
+	var radar_mode := _debug_selected_mode == "radar_test"
 	for side in range(2):
 		var col_x := _debug_col_x(side)
-		var aircraft_focus := 1 if side == 0 else 3
-		var difficulty_focus := 2 if side == 0 else 4
-		_draw_text("LEFT AI" if side == 0 else "RIGHT AI", Vector2(col_x, 470.0), 7.0, white)
+		var aircraft_focus := 2 if side == 0 else 4
+		var difficulty_focus := 3 if side == 0 else 5
+		var side_title := "LEFT AI" if side == 0 else "RIGHT AI"
+		if radar_mode:
+			side_title = "PLAYER" if side == 0 else "TARGETS x3"
+		_draw_text(side_title, Vector2(col_x, 470.0), 7.0, white)
 		_draw_text("AIRCRAFT", Vector2(col_x, 545.0), 4.0, heading_color)
 		var aircraft_rect := _debug_aircraft_rect(side)
 		var aircraft_focused := _debug_focus == aircraft_focus
@@ -2326,11 +2389,11 @@ func _draw_debug_page() -> void:
 		_draw_text(difficulty_text, Vector2(col_x + 68.0, difficulty_rect.position.y + 20.0), 6.0, white)
 	# START button at the lower-right, same visual language as Solo's START.
 	var start_rect := _solo_start_rect()
-	if _debug_focus == 5:
+	if _debug_focus == 6:
 		draw_rect(start_rect, Color(0.10, 0.12, 0.15, 1.0), true)
-	draw_rect(start_rect, white if _debug_focus == 5 else Color(0.45, 0.48, 0.54, 1.0), false, 3.0)
+	draw_rect(start_rect, white if _debug_focus == 6 else Color(0.45, 0.48, 0.54, 1.0), false, 3.0)
 	var start_width := UiFont.text_width("START", 8.0)
-	_draw_text("START", start_rect.position + Vector2((start_rect.size.x - start_width) * 0.5, (start_rect.size.y - UiFont.pixel_height(8.0)) * 0.5), 8.0, white if _debug_focus == 5 else light)
+	_draw_text("START", start_rect.position + Vector2((start_rect.size.x - start_width) * 0.5, (start_rect.size.y - UiFont.pixel_height(8.0)) * 0.5), 8.0, white if _debug_focus == 6 else light)
 
 
 func _draw_solo_pick_scrollbar(list: int, view: Rect2) -> void:
@@ -2398,7 +2461,7 @@ func _draw_solo_aircraft_page() -> void:
 	var light := Color(0.72, 0.75, 0.80, 1.0)
 	var dim := Color(0.50, 0.53, 0.58, 1.0)
 	var side_name := "LAN" if _solo_pick_context == 2 else (("PLAYER" if _solo_pick_side == 0 else "AI") if _solo_pick_context == 0 else ("LEFT AI" if _solo_pick_side == 0 else "RIGHT AI"))
-	_draw_text("SELECT %s AIRCRAFT" % side_name, Vector2(80.0, 312.0), 5.0, white)
+	_draw_text(Loc.t("SELECT %s AIRCRAFT", [Loc.t(side_name)]), Vector2(80.0, 312.0), 5.0, white)
 	_draw_config_text_right("CLICK AIRCRAFT TO SELECT   ·   OFFICIAL ONLY   ·   ESC TO CANCEL" if _solo_pick_context == 2 else "CLICK AIRCRAFT TO SELECT   ·   ESC TO CANCEL", 2480.0, 330.0, 3.0, dim)
 	draw_line(Vector2(1280.0, 390.0), Vector2(1280.0, 1240.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
 	for list in range(2):
@@ -2742,10 +2805,20 @@ func _draw_settings_page() -> void:
 	if _settings_focus == 3:
 		_draw_text(">", Vector2(SETTINGS_ARROW_X, 1045.0), 7.0, focus_color)
 	_draw_text("KEY BINDINGS", Vector2(SETTINGS_LABEL_X, 1045.0), 7.0, white if _settings_focus == 3 else light)
-	# --- Back ---
+	# --- Language ---
 	if _settings_focus == 4:
-		_draw_text(">", Vector2(SETTINGS_ARROW_X, 1180.0), 7.0, focus_color)
-	_draw_text("BACK", Vector2(SETTINGS_LABEL_X, 1180.0), 7.0, white if _settings_focus == 4 else light)
+		_draw_text(">", Vector2(SETTINGS_ARROW_X, 1150.0), 7.0, focus_color)
+	_draw_text("LANGUAGE", Vector2(SETTINGS_LABEL_X, 1150.0), 7.0, white if _settings_focus == 4 else light)
+	draw_rect(SETTINGS_LANGUAGE_BUTTON, Color.BLACK, true)
+	if _settings_focus == 4:
+		draw_rect(SETTINGS_LANGUAGE_BUTTON, Color(0.10, 0.12, 0.15, 1.0), true)
+	draw_rect(SETTINGS_LANGUAGE_BUTTON, white if _settings_focus == 4 else Color(0.45, 0.48, 0.54, 1.0), false, 3.0)
+	var language_text := "简体中文" if Loc.get_language() == "zh_CN" else "English"
+	_draw_text(language_text, SETTINGS_LANGUAGE_BUTTON.position + Vector2(30.0, (SETTINGS_LANGUAGE_BUTTON.size.y - 35.0) * 0.5), 7.0, white)
+	# --- Back ---
+	if _settings_focus == 5:
+		_draw_text(">", Vector2(SETTINGS_ARROW_X, 1310.0), 7.0, focus_color)
+	_draw_text("BACK", Vector2(SETTINGS_LABEL_X, 1310.0), 7.0, white if _settings_focus == 5 else light)
 
 
 func _draw_keybindings_page() -> void:
@@ -2770,7 +2843,6 @@ func _draw_keybindings_page() -> void:
 		var key_text := "PRESS A KEY" if waiting else GameSettings.key_label(GameSettings.get_action_key(str(entry["action"])))
 		_draw_text(key_text, Vector2(KEYS_KEYBOX_X + 28.0, y), 6.0, white if (focused or waiting) else light)
 	# Reserved fixed controls (never modifiable).
-	_draw_text("PAUSE  ESC FIXED   CONFIRM  ENTER FIXED", Vector2(500.0, 1092.0), 4.0, dim)
 	if _keys_focus == GameSettings.ACTIONS.size():
 		_draw_text(">", Vector2(KEYS_ARROW_X, 1190.0), 7.0, white)
 	_draw_text("BACK", Vector2(485.0, 1190.0), 7.0, white if _keys_focus == GameSettings.ACTIONS.size() else light)
@@ -2914,7 +2986,7 @@ func _draw_aircrafts_page() -> void:
 	_draw_text("BACK", Vector2(535.0, 1292.0), 7.0, white if _aircrafts_back_hover else light)
 	var page_name := "OFFICIAL" if _aircrafts_show_official else "CUSTOM"
 	var page_color := Color(0.72, 0.90, 0.78, 1.0) if _aircrafts_show_official else Color(1.0, 0.77, 0.42, 1.0)
-	_draw_text("PAGE  /  " + page_name, Vector2(1060.0, 1316.0 - UiFont.pixel_height(4.0) * 0.5), 4.0, page_color)
+	_draw_text(Loc.t("PAGE  /  %s", [Loc.t(page_name)]), Vector2(1060.0, 1316.0 - UiFont.pixel_height(4.0) * 0.5), 4.0, page_color)
 	var switch_label := "< SHOW CUSTOM" if _aircrafts_show_official else "SHOW OFFICIAL >"
 	_draw_config_button(AIRCRAFTS_SWITCH_RECT, switch_label, _aircrafts_switch_hover, light)
 
@@ -2993,7 +3065,7 @@ func _draw_config_page() -> void:
 	var white := Color(0.94, 0.94, 0.94, 1.0)
 	var light := Color(0.72, 0.75, 0.80, 1.0)
 	var dim := Color(0.55, 0.60, 0.66, 1.0)
-	_draw_text("CONFIG-" + _config_display_name(), CONFIG_TITLE_ORIGIN, 6.0, white)
+	_draw_text(Loc.t("CONFIG-%s", [_config_display_name()]), CONFIG_TITLE_ORIGIN, 6.0, white)
 	_draw_text(_config_subtitle(), CONFIG_SUBTITLE_ORIGIN, 3.0, Color(0.64, 0.70, 0.78, 1.0))
 	_draw_text("PARAMETER  /  DESCRIPTION", Vector2(CONFIG_TEXT_X, 188.0), 2.8, dim)
 	_draw_config_text_right("VALUE", CONFIG_VALUE_X + CONFIG_VALUE_W, 188.0, 2.8, dim)
@@ -3351,7 +3423,7 @@ func _draw_lan_session(white: Color, light: Color, dim: Color, heading: Color) -
 				var col_x := LAN_COL_LEFT_X if is_host_side else LAN_COL_RIGHT_X
 				var local_side := is_host == is_host_side
 				var player_display_name := LanNetwork.get_host_display_name() if is_host_side else LanNetwork.get_client_display_name()
-				var name_text := player_display_name + (" (YOU)" if local_side else "")
+				var name_text := player_display_name + (Loc.t(" (YOU)") if local_side else "")
 				var name_scale := 5.0
 				while name_scale > 3.4 and UiFont.text_width(name_text, name_scale) > LAN_COL_W - 8.0:
 					name_scale -= 0.1

@@ -48,7 +48,7 @@ const GLYPHS := {
 
 
 func _ready() -> void:
-	position = Vector2(32.0, 884.0)
+	_update_layout_position()
 	pixel_scale = 6.0
 	_manager = get_node_or_null(manager_path)
 	if _manager == null:
@@ -58,11 +58,21 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	_update_layout_position()
 	if visible != GameSettings.debug_mode:
 		visible = GameSettings.debug_mode
 	if not GameSettings.debug_mode:
 		return
 	queue_redraw()
+
+
+func _update_layout_position() -> void:
+	# Chinese labels use a taller row pitch in the flight readout. Keep the
+	# missile debug block clear of that status block; English retains its
+	# original placement. PvP keeps its smaller flight readout above this line.
+	var target_y := 920.0 if Loc.is_zh() else 884.0
+	if not is_equal_approx(position.y, target_y):
+		position = Vector2(32.0, target_y)
 
 
 func _draw() -> void:
@@ -72,14 +82,15 @@ func _draw() -> void:
 	if _manager == null:
 		return
 	var status := str(_manager.call("get_debug_status"))
-	_draw_text("ENEMY MSL", Vector2.ZERO, GamePalette.WHITE)
-	_draw_text("STATE  " + status, Vector2(0.0, 8.0 * pixel_scale), GamePalette.WHITE)
+	var line_pitch := (10.0 if Loc.is_zh() else 8.0) * pixel_scale
+	_draw_text(Loc.t("ENEMY MSL"), Vector2.ZERO, GamePalette.WHITE)
+	_draw_text(Loc.t("STATE  %s", [Loc.t(status)]), Vector2(0.0, line_pitch), GamePalette.WHITE)
 	var metrics: Dictionary = _manager.call("get_debug_lock_metrics")
 	var margin_text := "--"
 	if bool(metrics.get("valid", false)):
 		var margin := float(metrics.get("margin", 0.0))
 		margin_text = ("+" if margin >= 0.0 else "") + ("%.1f" % margin)
-	_draw_text("MARGIN " + margin_text, Vector2(0.0, 16.0 * pixel_scale), GamePalette.WHITE)
+	_draw_text(Loc.t("MARGIN %s", [margin_text]), Vector2(0.0, line_pitch * 2.0), GamePalette.WHITE)
 
 
 func _draw_text(text: String, origin: Vector2, color: Color) -> void:

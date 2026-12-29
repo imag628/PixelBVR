@@ -30,7 +30,7 @@ func _draw() -> void:
 		return
 	var label := str(controller.call("get_view_label"))
 	var text_color := Color(1, 1, 1, 0.92)
-	var heading := "DEBUG VIEW: %s  [V]" % label
+	var heading := Loc.t("DEBUG VIEW: %s  [V]", [label])
 	var heading_width := UiFont.text_width(heading, 4.0)
 	UiFont.draw_top_left(self, heading, Vector2(maxf(24.0, (size.x - heading_width) * 0.5), 20.0), 4.0, text_color)
 	if not bool(controller.call("is_map_view")):
@@ -49,5 +49,5 @@ func _draw() -> void:
 		draw_circle(screen_position, 7.0, Color(1, 1, 1, 0.95))
 		draw_circle(screen_position, 4.6, Color(0, 0, 0, 1))
 		draw_circle(screen_position, 2.8, Color(1, 1, 1, 0.95))
-		var label_text := str(labels[index]) if index < labels.size() else str(plane.name)
+		var label_text := Loc.tr_display(str(labels[index])) if index < labels.size() else str(plane.name)
 		UiFont.draw_top_left(self, label_text, screen_position + Vector2(10.0, -14.0), 3.0, text_color)

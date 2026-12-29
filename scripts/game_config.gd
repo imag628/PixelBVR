@@ -17,6 +17,9 @@ static var selected_ai_aircraft_official: bool = false
 ## Spectator/debug mode: both fighters are AI-controlled in the next battle.
 ## Session-only; normal Quickstart/Solo starts explicitly clear it.
 static var ai_vs_ai_mode: bool = false
+## Debug -> RADAR TEST: player (left) versus three straight-cruise, no-AI
+## enemies on the right. Session-only; normal starts clear it.
+static var radar_test_mode: bool = false
 
 ## Aircraft and missile definitions come from user-editable JSON files in the
 ## game directory: <game dir>/config/aircraft.json and missiles.json.

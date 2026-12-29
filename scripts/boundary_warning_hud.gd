@@ -56,7 +56,7 @@ func get_display_text() -> String:
 		return ""
 	var remaining := maxf(float(_player.get("boundary_time_remaining")), 0.001)
 	var seconds := clampi(ceili(remaining), 1, 5)
-	return "Back In %ds" % seconds
+	return Loc.t("Back In %ds", [seconds])
 
 
 func _process(delta: float) -> void:
@@ -87,5 +87,6 @@ func _draw_text(text: String, origin: Vector2, color: Color) -> void:
 	var font := UiFont.font()
 	var font_size := UiFont.pixel_size(pixel_scale)
 	var baseline := Vector2(origin.x, origin.y + UiFont.pixel_height(pixel_scale))
-	draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 6, GamePalette.BLACK)
-	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	var display := Loc.tr_display(text)
+	draw_string_outline(font, baseline, display, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 6, GamePalette.BLACK)
+	draw_string(font, baseline, display, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)

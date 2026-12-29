@@ -388,6 +388,7 @@ func start_match() -> bool:
 
 func _prepare_local_selection(local_aircraft_id: String, remote_aircraft_id: String) -> void:
 	GameConfig.ai_vs_ai_mode = false
+	GameConfig.radar_test_mode = false
 	GameConfig.selected_player_aircraft_id = local_aircraft_id
 	GameConfig.selected_ai_aircraft_id = remote_aircraft_id
 	GameConfig.selected_player_aircraft_official = true

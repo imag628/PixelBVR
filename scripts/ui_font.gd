@@ -71,7 +71,8 @@ func text_width(text: String, pixel_scale: float) -> float:
 	var f := font()
 	if f == null or text.is_empty():
 		return 0.0
-	return f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixel_size(pixel_scale)).x
+	var display := Loc.tr_display(text)
+	return f.get_string_size(display, HORIZONTAL_ALIGNMENT_LEFT, -1, pixel_size(pixel_scale)).x
 
 
 ## Legacy-compatible draw helper: `origin` is the top-left of the old 5x5
@@ -81,7 +82,8 @@ func draw_top_left(canvas: CanvasItem, text: String, origin: Vector2, pixel_scal
 	if f == null or text.is_empty():
 		return
 	var font_size := pixel_size(pixel_scale)
-	canvas.draw_string(f, Vector2(origin.x, origin.y + float(font_size) * 0.75), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	var display := Loc.tr_display(text)
+	canvas.draw_string(f, Vector2(origin.x, origin.y + float(font_size) * 0.75), display, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
 
 func draw_centered(canvas: CanvasItem, text: String, center: Vector2, pixel_scale: float, color: Color) -> void:
@@ -89,5 +91,6 @@ func draw_centered(canvas: CanvasItem, text: String, center: Vector2, pixel_scal
 	if f == null or text.is_empty():
 		return
 	var font_size := pixel_size(pixel_scale)
-	var width := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	canvas.draw_string(f, Vector2(center.x - width * 0.5, center.y + float(font_size) * 0.375), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	var display := Loc.tr_display(text)
+	var width := f.get_string_size(display, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	canvas.draw_string(f, Vector2(center.x - width * 0.5, center.y + float(font_size) * 0.375), display, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)

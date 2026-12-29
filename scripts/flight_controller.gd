@@ -57,6 +57,9 @@ signal cannon_hit_taken(hit_position: Vector2)
 @export_range(0, 3, 1) var ai_difficulty_index: int = 1
 ## 0 = randomize per run; non-zero gives deterministic AI draws.
 @export var ai_seed: int = 0
+## Debug RADAR TEST only: > 0 holds this aircraft on a straight course at the
+## given speed with no throttle/steering/AI input. Zero keeps normal flight.
+@export var straight_cruise_speed_kmh: float = 0.0
 
 @export_group("RWR")
 ## Aircraft-specific white enemy-tracking warning response half-angle around
@@ -198,6 +201,9 @@ func _apply_aircraft_visual(visual: Dictionary) -> void:
 func _physics_process(delta: float) -> void:
 	if delta <= 0.0:
 		return
+	if straight_cruise_speed_kmh > 0.0:
+		_cruise_physics(delta)
+		return
 	if ai_controlled and ai_controller != null and is_instance_valid(ai_controller):
 		ai_controller.call("tick", delta)
 	if _cannon_hits_remaining < _cannon_max_hits:
@@ -212,6 +218,26 @@ func _physics_process(delta: float) -> void:
 	_update_position(delta)
 	_update_deep_stall(delta)
 	_update_boundary_danger(delta)
+	_update_aircraft_trail(delta)
+	_update_radar_lock(delta)
+
+
+func _cruise_physics(delta: float) -> void:
+	# RADAR TEST dummy target: fixed heading and true 700 km/h cruise. Keep the
+	# radar state live and draw the normal trail, but do not run flight input,
+	# AI, boundary death or loadout hotkeys.
+	throttle_percent = 90.0
+	afterburner = false
+	steer = 0.0
+	ai_steer_input = 0.0
+	speed_kmh = straight_cruise_speed_kmh
+	current_g = 0.0
+	deep_stalled = false
+	_deep_stall_recovery_timer = 0.0
+	_deep_stall_shake_time = 0.0
+	if _visual_root != null:
+		_visual_root.rotation = 0.0
+	_update_position(delta)
 	_update_aircraft_trail(delta)
 	_update_radar_lock(delta)
 

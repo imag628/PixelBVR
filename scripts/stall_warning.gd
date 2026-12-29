@@ -71,7 +71,7 @@ func _draw() -> void:
 		return
 
 	var seconds_left := maxi(int(ceil(maxf(_remaining_seconds(), 0.0))), 0)
-	var text := "STALL : %ds" % seconds_left
+	var text := Loc.t("STALL : %ds", [seconds_left])
 	var glyph_height := UiFont.pixel_height(pixel_scale)
 	var text_width := UiFont.text_width(text, pixel_scale)
 	# GLoadReadout sits at 25% of the battle height; one line (48 px) above it.

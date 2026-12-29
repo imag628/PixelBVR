@@ -133,8 +133,8 @@ func get_view_label() -> String:
 	for camera_index in range(mini(view.size(), _cameras.size())):
 		var target_index := int(view[camera_index])
 		if target_index < 0:
-			return "全图"
-		var label := _label_for(target_index)
+			return Loc.tr_display("全图")
+		var label := Loc.tr_display(_label_for(target_index))
 		if not names.has(label):
 			names.append(label)
 	return " / ".join(names)

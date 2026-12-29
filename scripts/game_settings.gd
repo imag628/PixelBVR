@@ -33,11 +33,16 @@ const ACTIONS := [
 	{"action": "switch_weapon", "label": "SWITCH WEAPON", "default": KEY_F},
 	{"action": "chaff", "label": "CHAFF", "default": KEY_E},
 	{"action": "reload", "label": "RELOAD", "default": KEY_R},
+	{"action": "radar_cycle", "label": "CYCLE TARGET", "default": KEY_Q},
+	{"action": "radar_lock", "label": "LOCK TARGET", "default": KEY_X},
 ]
 
 static var _loaded: bool = false
 static var master_volume: float = 1.0
 static var fullscreen: bool = false
+## UI language: "zh_CN" (Simplified Chinese) or "en" (English). Missing from an
+## older settings file means follow the OS locale; an explicit choice persists.
+static var ui_language: String = "en"
 ## Touch steering: pressing/dragging in the battle area targets a world heading.
 static var touch_mode: bool = false
 ## AI difficulty of the last chosen/played Classic 1v1 (0..3; default 1=Realistic).
@@ -49,6 +54,15 @@ static var debug_mode: bool = false
 static var bindings: Dictionary = {}
 
 
+static func _loc() -> Node:
+	# Runtime lookup keeps this static class usable from --script test entry
+	# points, which compile before autoload names are injected.
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		return (loop as SceneTree).root.get_node_or_null("Loc")
+	return null
+
+
 static func load_settings() -> void:
 	if _loaded:
 		return
@@ -56,6 +70,8 @@ static func load_settings() -> void:
 	var android_default_touch := AndroidLayout.is_android_layout()
 	master_volume = 1.0
 	fullscreen = false
+	var loc := _loc()
+	ui_language = str(loc.call("system_language")) if loc != null else "en"
 	touch_mode = android_default_touch
 	last_classic_1v1_difficulty_index = 1
 	debug_mode = false
@@ -65,6 +81,8 @@ static func load_settings() -> void:
 	if user_ok:
 		master_volume = clampf(float(user_cfg.get_value("audio", "master_volume", 1.0)), 0.0, 1.0)
 		fullscreen = bool(user_cfg.get_value("video", "fullscreen", false))
+		if loc != null:
+			ui_language = str(loc.call("normalize_language", str(user_cfg.get_value("ui", "language", ui_language))))
 		touch_mode = bool(user_cfg.get_value("controls", "touch_mode", android_default_touch))
 		last_classic_1v1_difficulty_index = clampi(int(user_cfg.get_value("gameplay", "last_classic_1v1_difficulty", 1)), 0, 3)
 	if AndroidLayout.is_preview_runtime():
@@ -91,16 +109,29 @@ static func load_settings() -> void:
 		save_bindings()
 	ensure_actions()
 	apply_all()
+	if loc != null:
+		loc.call("set_language", ui_language)
 
 
 static func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio", "master_volume", master_volume)
 	cfg.set_value("video", "fullscreen", fullscreen)
+	cfg.set_value("ui", "language", ui_language)
 	cfg.set_value("controls", "touch_mode", touch_mode)
 	cfg.set_value("gameplay", "last_classic_1v1_difficulty", last_classic_1v1_difficulty_index)
 	# Save is best-effort; failure must not interrupt the game.
 	cfg.save(USER_SETTINGS_PATH)
+
+
+static func set_ui_language(code: String) -> void:
+	var loc := _loc()
+	if loc != null:
+		ui_language = str(loc.call("normalize_language", code))
+		loc.call("set_language", ui_language)
+	else:
+		ui_language = "zh_CN" if code.to_lower().begins_with("zh") else "en"
+	save_settings()
 
 
 static func save_bindings() -> void:
