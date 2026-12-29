@@ -84,10 +84,8 @@ func _process(_delta: float) -> void:
 		_was_debug_enabled = true
 		_view_index = 0
 		_apply_current_view()
-	elif not _view_valid(_view_index):
-		# The aircraft being watched was destroyed. Move to the next valid
-		# view; if none exists the whole-map overview is always valid.
-		cycle_view()
+	# If the watched aircraft dies, keep the current camera/view index. The
+	# player can cycle manually with V; death must never steal the view.
 	for layer in _overlay_layers:
 		if layer != null and is_instance_valid(layer):
 			layer.visible = GameSettings.debug_mode

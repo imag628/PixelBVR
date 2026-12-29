@@ -1,6 +1,6 @@
-# PixelBVR 新雷达（第一版：玩家端）与 RADAR TEST 调试模式
+# PixelBVR 新雷达与 RADAR TEST 调试模式（玩家端 + 导弹数据链封测）
 
-日期：2026-12-29（v0.22 后开发，未发版、未提交）
+日期：2026-12-29（v0.23 后开发；新雷达仍只在 RADAR TEST 封测）
 
 ## 范围
 
@@ -8,7 +8,7 @@
 
 - 新雷达核心、光标/锁定、质量升降级、容忍/GHOST、分级 HUD/小地图、Q/X 按键。
 - 只在 `DEBUG → RADAR TEST` 场景挂载。
-- 正式 Solo / Quickstart / AI VS AI / LAN / 本地 PvP 仍走旧单目标雷达和旧导弹/AI 逻辑，避免没有多目标发射、AI、RWR、网络同步前破坏现有模式。
+- 正式 Solo / Quickstart / AI VS AI / LAN / 本地 PvP 仍走旧单目标雷达和旧导弹/AI 逻辑；新雷达的玩家导弹/数据链接入仅在 RADAR TEST 生效，AI、RWR、网络同步仍待后续接入。
 
 ## 已实现规则
 
@@ -48,7 +48,7 @@
 
 - `radar_marks_world.gd`（世界空间，参考镜头 3.306666667）：
   - 一至三级图标在固定半径（160 参考 px、等半径、不可见弧线）上按相对机头的**真实方位**摆放；搜索半角只定义雷达覆盖扇区，不用于夹取图标方位。进入 1 秒容忍或变成 GHOST 后，图标仍按目标/记忆位置的真实相对方位摆放，离开扇区后持续指向 GHOST 方位，不会卡在扇区虚线的一端；
-  - 一级空心圆、二级实心圆、三级向心实心三角（初始尺寸：圆半径 6px、圆线宽 2px、三角外接圆半径 10px，均按参考像素换算成世界单位）；
+  - 一级空心圆、二级实心圆、三级向心**空心等边三角**（2026-12-29 用户反馈后调整：圆半径 6px、圆线宽 2px；三角外接圆半径 12px、描边 2.5px，均按参考像素换算成世界单位；保持顶点朝本机，白线可穿过空心中心）；
   - 四级用原有长度/线宽的白线（180 参考 px / 4px）；
   - 光标在四级上时白线穿过三角；
   - 多个图标允许直接重叠；低等级先画、高等级后画、白线最后画；
@@ -71,7 +71,18 @@
   - 不设距离门槛；云盘边缘擦入也算（按云盘对观察点的角半径 `asin(radius/distance)` 展开判定）；
   - 观察点在云盘内时视为覆盖所有方向；
   - 单云满强度 ×0.95，多朵乘算，下限 ×0.75，4 秒寿命内按现有云强度和半径衰减；不分敌我。
-- 该因子目前只供新 `RadarSystem` 的机载雷达质量使用；旧导弹的 `get_chaff_factor`（±45°/距离门槛）**本轮未改**，等导弹/数据链阶段统一切换。
+- 该因子供新 `RadarSystem` 的机载雷达质量与新雷达导弹的主动追踪质量使用；新雷达导弹在 `ACTIVE_TRACK` 质量判定时按“导弹位置 → 绑定目标位置”调用 `get_target_chaff_factor`。正式模式的旧导弹（旧 `TargetTracker`）仍保留旧 `get_chaff_factor`（±45°/距离门槛），等正式模式统一切换新雷达时再改。
+
+### 导弹与数据链（2026-12-29 接入，RADAR TEST）
+
+- `MissileManager` 只在 RADAR TEST 通过 `use_new_radar(RadarSystem)` 切换为多目标发射；正式 Classic / Quickstart / AI VS AI / LAN / PvP 仍走旧 `TargetTracker`。
+- **发射绑定**：按下 FIRE 时取 `RadarSystem.get_fourth_target()` 作为该导弹的绑定目标，初始 `DATALINK`；每枚导弹独立保存目标、品控 q、数据链状态，不共享“当前锁定”。
+- **无四级发射**：目标为空，初始 `STRAIGHT_SEARCH`，沿发射航向直飞；自身主动雷达在 ±15° / 12 km 内从全部存活目标中首次捕获任意一架，绑定它并转入 `ACTIVE_TRACK`。一旦捕获，不再换目标。
+- **持续数据链**：导弹的绑定目标只要仍是该载机雷达的存活跟踪目标（≥2 级，含 1 秒出离容忍）就持续接收其估计；覆盖内用实时位置/速度，容忍期用最后实测状态恒速外推。切换当前四级（旧四级降为二级）或移动光标不会切断旧导弹对其仍被跟踪目标的数据链。
+- **多弹多目标**：可以锁 R2→发射→改锁 R3→发射；两枚导弹分别绑定 R2/R3 并同时保持各自的数据链。多发可绑定同一目标（按当前四级重复发射），每发的断链/质量独立。
+- **断链规则**：绑定目标降到 1 级、离开覆盖超过 1 秒成为 GHOST、或死亡时数据链断开；若目标当时在导弹自身 ±45° / 12 km 内则转 `ACTIVE_TRACK`，否则转 `INERTIAL_SEARCH`（仍可 ±15° 首次搜索）。沿用旧导弹的单向规则：**离开数据链后永不重新接回载机数据链**；即使目标重新被载机跟踪，也只能靠自身主动雷达首次捕获或继续惯导。
+- **主动追踪**：进入自身 ±45° / 12 km 后由自身雷达接管并绑定该目标；之后按旧导弹的几何出界 1 秒容忍、质量低 3 秒脱锁和自毁规则，脱锁后进入不可复锁的惯导（`INERTIAL_NO_SEARCH`）。绑定目标死亡也不消失，按最后状态转惯导直至自毁。
+- **命中与击毁**：当前近炸仍只对这块导弹的绑定目标判定（`take_hit()`，一击击毁）；RADAR TEST 的克隆敌机继承 `FlightController`，可被击毁。全范围近炸（包括发射者/非绑定飞机）仍留到后续。
 
 ### 按键
 
@@ -100,20 +111,19 @@
   - 靶机 3：`(46, 68) km`
   - 出生时都朝向玩家初始点，直线固定巡航 700 km/h、油门 90%、无 AI/无操控输入。
   - 通过 `FlightController.straight_cruise_speed_kmh` 测试钩子保持直线 700 km/h；不执行边界死亡/失速/输入，但仍更新位置、尾迹、雷达状态。
-- 敌机没有 AI 控制器、没有敌方导弹/机炮开火。玩家攻防/武器管理仍走原 1v1 入口（未接入新雷达发射）。
+- 敌机没有 AI 控制器、没有敌方导弹/机炮开火。玩家的导弹发射已接入新雷达（`MissileManager.use_new_radar`）；玩家机炮仍走原入口，敌方的导弹/机炮攻防尚未接入。
 - 调试视角（`V`）默认索引 0 跟随玩家（左视角），循环：玩家 → 靶机1 → 靶机2 → 靶机3 → 全图 → 玩家；旧 `DebugViewController` 逻辑不变。
 - 旧单目标 HUD 隐藏；新雷达 HUD/小地图已挂载；`RadarSystem` 在 `MatchController._setup_radar_test_runtime()` 中挂载。
 
 ## 本轮未完成 / 明确保留到后续
 
-- 导弹发射绑定当前四级、每枚导弹按目标绑定与持续数据链、多弹多目标、数据链断链重连规则；
 - 全范围近炸（所有飞机包括发射者）与任何飞机可被击毁；
 - 多来源 RWR（每敌雷达发现即一个呼吸环、我方被锁四级常亮、白环半角缩为 10°）；当前 RADAR TEST 隐藏旧 `RwrHud`，新 RWR 尚未实装；
 - AI 使用新雷达的一/二/四级（多目标 AI 主体未实装）；
 - LAN/PvP 新雷达同步、PvP P2 N/M 绑定；
 - 新雷达音效；
 - 大搜索半角 >90°/180° 时弧图标布局（设计记录中仍待确认）；本版默认 ±60° 使用正常；弧位置使用 wrap 到 ±π 的真实相对方位，不再夹到 ±half_angle（2026-12-29 修正 GHOST 卡虚线边界问题）；
-- 图标尺寸（圆 6px、线 2px、三角 10px，小地图圆/短横等）沿用设计记录中的初定值，待预览后可按用户要求微调。
+- 图标尺寸（圆 6px、线 2px；三级空心三角外接圆半径 12px、描边 2.5px；小地图圆/短横等）已按用户反馈微调；三级三角经历 10px 实心 → 18px 空心 → 15px 空心 → 12px 空心的调整，当前为 2026-12-29 最终值。
 
 ## 验证
 
@@ -123,12 +133,18 @@
   - 降级：把 R3 转向垂直于视线 3 秒 → 回一级、光标迁移；
   - 1 秒容忍 → GHOST 最后等级/光标标记、读数回退四级 GHOST + 型号、再入取消 GHOST 回一级、5 秒后消失；
   - 新箔条走廊因子：无云 1.0、观察点在云内任意方向 0.95。
+- 新增 `tools/radar_missile_test.gd`，`RADAR_MISSILE RESULT ALL PASS`：
+  - 锁定 R2 发射绑定 R2 且 `DATALINK`；改锁 R3 后 R2 仍被跟踪、第一枚导弹保持对 R2 的数据链；第二枚绑定 R3；两弹两目标同时在飞；
+  - 掉头 `>1 s` 后绑定目标变 GHOST，两弹分别转入 `INERTIAL_SEARCH`；回到覆盖并重新跟踪后数据链能力恢复，但两弹都不重新进入 `DATALINK`；
+  - 无四级发射进入 `STRAIGHT_SEARCH` 且无绑定目标；目标进入自身 ±15° / 12 km 后自主捕获并转 `ACTIVE_TRACK`；
+  - 真实发射命中：导弹从数据链进入自身 `ACTIVE_TRACK`，通过近炸击毁绑定的 R2，随后从管理器移除。
 - 真实 OpenGL 渲染预览（中文）：
   - `design/radar_test_debug_page_preview.png`（Debug 页入口，选中 RADAR TEST）
   - `design/radar_test_keys_preview.png`（10 项改键页）
   - `design/radar_test_level1_preview.png`（开局 3 个一级空心圆）
-  - `design/radar_test_tracked_preview.png`（2 秒后：R2 三级三角、R1/R3 二级实心圆、读数 35.0 KM 无型号）
+- `design/radar_test_tracked_preview.png`（2 秒后：R2 三级大号空心三角、R1/R3 二级实心圆、读数 35.0 KM 无型号）
   - `design/radar_test_locked_preview.png`（锁定 R2：白线穿过三角、读数含 F-35A）
   - `design/radar_test_cursor_away_preview.png`（光标移到 R3，R2 保持四级：白线仍指 R2，读数仍为 R2 距离+型号，小地图十字无短横；R3 实心圆加短横）
+- 预览 `design/radar_missile_datalink_preview.png`（锁定 R2 发射、改锁 R3 发射：两枚导弹同时保持各自 DATALINK，弹药 4/6）。
 - 端到端菜单流程测试：点击 RADAR TEST → START → 切到 `res://scenes/main.tscn`，挂载 `RadarSystem`、`EnemyFighter3`、`DebugViewController` 成功。
 - 既有回归全部通过：`ai_smoke_test.gd`（ALL PASS）、`pvp_shared_world_test.gd`（ALL PASS）、`i18n_smoke_test.gd`（ALL PASS）、Godot import/headless 启动无错误。

@@ -25,6 +25,10 @@ var _chaff_field: Node
 var _missiles: Array[Node2D] = []
 var _cooldown: float = 0.0
 var _missile_id: String = "aim_120d"
+## Set only by MatchController for Debug -> RADAR TEST. When present, launches
+## bind to the current level-4 target and each missile receives per-target
+## datalink from the new RadarSystem; formal modes keep the legacy tracker.
+var _new_radar: Node
 ## Compatibility for the shared-world PvP P2 HUD (EnemyMissileReadout). P2's
 ## incoming missiles live in P1's normal MissileManager, so it must expose the
 ## same read-only debug queries as EnemyMissileManager.
@@ -46,6 +50,10 @@ func _ready() -> void:
 	_missile_id = GameConfig.get_missile_id_for_aircraft(aircraft_id)
 	if _player == null or _tracker == null or _enemy == null or not bool(_player.get("alive")):
 		push_warning("MissileManager: missing player, tracker or enemy node")
+
+
+func use_new_radar(radar: Node) -> void:
+	_new_radar = radar
 
 
 func _physics_process(delta: float) -> void:
@@ -85,10 +93,15 @@ func _try_fire() -> bool:
 	var config := GameConfig.get_missile(_missile_id)
 	missile.apply_config(config)
 	var visual: Dictionary = config.get("visual", {})
+	var tracker: Node = _tracker
+	var target: Node2D = _enemy
+	if _new_radar != null and is_instance_valid(_new_radar):
+		tracker = _new_radar
+		target = _new_radar.call("get_fourth_target") as Node2D
 	missile.setup(
 		_player,
-		_tracker,
-		_enemy,
+		tracker,
+		target,
 		_particle_field,
 		float(visual.get("trail_rate", trail_rate)),
 		_chaff_field

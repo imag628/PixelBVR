@@ -152,6 +152,52 @@ func get_fourth_target() -> Node2D:
 	return _locked_target
 
 
+## Carrier datalink for a missile that was launched on this target. Each missile
+## keeps its own bound target; the current fourth-target selection is only the
+## launch binding. Datalink remains available while the bound target is a live
+## tracked radar entry (level >= 2, including the 1 s exit tolerance). Changing
+## the cursor/fourth lock to another target does not cut datalink to a target
+## that is still tracked. Dropping below tracking / becoming GHOST / dying ends
+## it; the missile then follows its own seeker rules and never rejoins carrier
+## datalink (legacy one-way rule).
+func is_datalink_available_for(target: Node2D) -> bool:
+	var entry := _entry_for_target(target)
+	return not entry.is_empty() and bool(entry["tracked"]) and not bool(entry["ghosted"])
+
+
+## Per-target midcourse estimate used by a datalink missile. In coverage it is
+## live target state; during the 1 s exit tolerance it is the last measured
+## state extrapolated at constant velocity, not the target's hidden live state.
+func get_datalink_estimate_for(target: Node2D) -> Dictionary:
+	if not is_datalink_available_for(target):
+		return {}
+	var entry := _entry_for_target(target)
+	if entry.is_empty():
+		return {}
+	if bool(entry["in_cone"]):
+		return {
+			"position": target.global_position,
+			"velocity_kmh": _target_velocity(target),
+		}
+	var velocity: Vector2 = entry["last_known_velocity_kmh"]
+	var velocity_world_px_s := velocity * (GameUnits.PIXELS_PER_KM / 3600.0)
+	return {
+		"position": (entry["last_known_position"] as Vector2) + velocity_world_px_s * float(entry["outside_timer"]),
+		"velocity_kmh": velocity,
+	}
+
+
+## All live aircraft this radar owns, for an unbound missile's autonomous first
+## acquisition. The seeker handles range/angle itself; this list is not a lock.
+func get_seeker_targets() -> Array[Node2D]:
+	var result: Array[Node2D] = []
+	for entry in _entries:
+		var target := entry["target"] as Node2D
+		if target != null and is_instance_valid(target) and bool(target.get("alive")):
+			result.append(target)
+	return result
+
+
 func get_search_half_angle_rad() -> float:
 	if _radar == null:
 		return deg_to_rad(60.0)

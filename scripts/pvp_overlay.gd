@@ -12,11 +12,11 @@ signal main_menu_requested
 enum Mode { HIDDEN, PAUSE, RESULT, MISSION }
 
 const TITLE_SCALE := 32.0
-const BUTTON_SIZE := Vector2(560.0, 64.0)
+const BUTTON_SIZE := Vector2(700.0, 96.0)
 const BUTTON_TOP_FRACTION := 0.70
-const BUTTON_GAP := 20.0
-const BUTTON_PIXEL_SCALE := 6.0
-const BUTTON_BORDER_PX := 2.0
+const BUTTON_GAP := 24.0
+const BUTTON_PIXEL_SCALE := 8.0
+const BUTTON_BORDER_PX := 3.0
 const PAUSE_FADE_SECONDS := 0.18
 const RESULT_FADE_SECONDS := 0.55
 const PAUSE_LABELS := ["RESUME", "REMATCH", "MAIN MENU"]

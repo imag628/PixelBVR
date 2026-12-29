@@ -4,7 +4,7 @@ extends Node2D
 ##
 ## Levels 1..3 live on a fixed-radius invisible arc around the aircraft, at the
 ## target's current bearing relative to the nose: hollow circle / filled circle
-## / inward-pointing filled triangle. Level 4 keeps the existing white bearing
+## / inward-pointing hollow triangle. Level 4 keeps the existing white bearing
 ## line. A cursor sitting on the fourth target draws both the arc triangle and
 ## the line, so the triangle is visibly threaded by the line. GHOSTs use their
 ## last effective level and fade with the radar snapshot alpha.
@@ -18,7 +18,8 @@ const REFERENCE_CAMERA_ZOOM := 3.306666667
 @export var lock_line_width_world: float = 4.0 / REFERENCE_CAMERA_ZOOM
 @export var circle_radius_world: float = 6.0 / REFERENCE_CAMERA_ZOOM
 @export var circle_line_width_world: float = 2.0 / REFERENCE_CAMERA_ZOOM
-@export var triangle_radius_world: float = 10.0 / REFERENCE_CAMERA_ZOOM
+@export var triangle_radius_world: float = 12.0 / REFERENCE_CAMERA_ZOOM
+@export var triangle_line_width_world: float = 2.5 / REFERENCE_CAMERA_ZOOM
 
 var _player: Node2D
 var _radar_system: Node
@@ -100,15 +101,23 @@ func marker_radial(snapshot: Dictionary) -> float:
 
 
 func _draw_inward_triangle(location: Vector2, radial: Vector2, color: Color) -> void:
-	# Inward-pointing equilateral triangle: the apex points toward the aircraft.
+	# Larger hollow equilateral triangle: the apex points toward the aircraft,
+	# and the white level-4 bearing line still passes through its empty centre.
+	var points := triangle_outline_points(location, radial)
+	draw_polyline(points, color, triangle_line_width_world, false)
+
+
+## Closed outline of the level-3/cursor triangle: apex toward the aircraft,
+## equilateral with circumradius `triangle_radius_world`, base away from it.
+func triangle_outline_points(location: Vector2, radial: Vector2) -> PackedVector2Array:
 	var inward := -radial
 	var tangent := inward.orthogonal()
 	var apex := location + inward * triangle_radius_world
 	var base_center := location - inward * (triangle_radius_world * 0.5)
 	var half_base := triangle_radius_world * sqrt(3.0) * 0.5
-	var points := PackedVector2Array([
+	return PackedVector2Array([
 		apex,
 		base_center + tangent * half_base,
 		base_center - tangent * half_base,
+		apex,
 	])
-	draw_colored_polygon(points, color)

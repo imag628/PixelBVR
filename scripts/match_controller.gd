@@ -243,6 +243,9 @@ func _setup_radar_test_runtime() -> void:
 	var targets: Array = [base_enemy]
 	targets.append_array(_extra_enemies)
 	_new_radar_system.call("set_targets", targets)
+	var missile_manager := world.get_node_or_null("MissileManager")
+	if missile_manager != null and missile_manager.has_method("use_new_radar"):
+		missile_manager.call("use_new_radar", _new_radar_system)
 
 	# The legacy single-target lock HUD/RWR would show stale 1v1 data here.
 	var old_lock_bearing := world.get_node_or_null("LockBearing") as CanvasItem

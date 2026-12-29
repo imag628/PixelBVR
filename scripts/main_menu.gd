@@ -387,10 +387,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			if key == KEY_ESCAPE or key == KEY_BACKSPACE:
 				_return_to_main()
 			elif key == KEY_UP or key == KEY_W:
-				_debug_focus = posmod(_debug_focus - 1, 8)
+				_debug_move_focus(-1)
 				queue_redraw()
 			elif key == KEY_DOWN or key == KEY_S:
-				_debug_focus = posmod(_debug_focus + 1, 8)
+				_debug_move_focus(1)
 				queue_redraw()
 			elif key == KEY_LEFT or key == KEY_A:
 				_debug_adjust(_debug_focus, -1)
@@ -1584,6 +1584,30 @@ func _debug_difficulty_rect(side: int) -> Rect2:
 	return Rect2(_debug_col_x(side), 720.0, 520.0, 70.0)
 
 
+func _debug_is_radar_mode() -> bool:
+	return _debug_selected_mode == "radar_test"
+
+
+func _debug_slot_disabled(slot: int) -> bool:
+	# RADAR TEST targets have no AI, so difficulty is not applicable and its
+	# rows are hidden. Keep the historical slot numbers for AI VS AI.
+	return _debug_is_radar_mode() and (slot == 3 or slot == 5)
+
+
+func _debug_move_focus(step: int) -> void:
+	var slot := _debug_focus
+	for _i in range(8):
+		slot = posmod(slot + step, 8)
+		if not _debug_slot_disabled(slot):
+			_debug_focus = slot
+			return
+
+
+func _debug_clamp_focus() -> void:
+	if _debug_is_radar_mode() and (_debug_focus == 3 or _debug_focus == 5):
+		_debug_focus = 2 if _debug_focus == 3 else 4
+
+
 func _debug_slot_at(position: Vector2) -> int:
 	if _debug_ai_rect().has_point(position):
 		return 0
@@ -1591,11 +1615,11 @@ func _debug_slot_at(position: Vector2) -> int:
 		return 1
 	if _debug_aircraft_rect(0).has_point(position):
 		return 2
-	if _debug_difficulty_rect(0).has_point(position):
+	if not _debug_is_radar_mode() and _debug_difficulty_rect(0).has_point(position):
 		return 3
 	if _debug_aircraft_rect(1).has_point(position):
 		return 4
-	if _debug_difficulty_rect(1).has_point(position):
+	if not _debug_is_radar_mode() and _debug_difficulty_rect(1).has_point(position):
 		return 5
 	if _solo_start_rect().has_point(position):
 		return 6
@@ -1606,6 +1630,8 @@ func _debug_slot_at(position: Vector2) -> int:
 
 func _debug_adjust(focus: int, direction: int) -> void:
 	if focus == 3 or focus == 5:
+		if _debug_is_radar_mode():
+			return
 		if focus == 3:
 			_debug_left_difficulty_index = posmod(_debug_left_difficulty_index + direction, DIFFICULTIES.size())
 		else:
@@ -1641,6 +1667,7 @@ func _gui_input_debug(event: InputEvent) -> void:
 			_debug_activate()
 		elif hit == 0 or hit == 1:
 			_debug_selected_mode = "ai_vs_ai" if hit == 0 else "radar_test"
+			_debug_clamp_focus()
 			_play_menu_click()
 			queue_redraw()
 		else:
@@ -1659,6 +1686,7 @@ func _debug_activate() -> void:
 			_play_menu_click()
 			_debug_selected_mode = "radar_test"
 			_debug_focus = 2
+			_debug_clamp_focus()
 			queue_redraw()
 		2, 4:
 			_play_menu_click()
@@ -2417,13 +2445,14 @@ func _draw_debug_page() -> void:
 		var aircraft_hint_scale := 2.5
 		var aircraft_hint_x := aircraft_rect.end.x - 22.0 - UiFont.text_width(aircraft_hint, aircraft_hint_scale)
 		UiFont.draw_top_left(self, aircraft_hint, Vector2(aircraft_hint_x, aircraft_rect.position.y + (aircraft_rect.size.y - UiFont.pixel_height(aircraft_hint_scale)) * 0.5), aircraft_hint_scale, light if aircraft_focused else dim)
-		_draw_text("DIFFICULTY", Vector2(col_x, 675.0), 4.0, heading_color)
-		var difficulty_rect := _debug_difficulty_rect(side)
-		var difficulty_focus_color := white if _debug_focus == difficulty_focus else light
-		_draw_text("<", Vector2(col_x + 4.0, difficulty_rect.position.y + 20.0), 6.0, difficulty_focus_color)
-		_draw_text(">", Vector2(col_x + 486.0, difficulty_rect.position.y + 20.0), 6.0, difficulty_focus_color)
-		var difficulty_text := str(DIFFICULTIES[_debug_left_difficulty_index if side == 0 else _debug_right_difficulty_index])
-		_draw_text(difficulty_text, Vector2(col_x + 68.0, difficulty_rect.position.y + 20.0), 6.0, white)
+		if not radar_mode:
+			_draw_text("DIFFICULTY", Vector2(col_x, 675.0), 4.0, heading_color)
+			var difficulty_rect := _debug_difficulty_rect(side)
+			var difficulty_focus_color := white if _debug_focus == difficulty_focus else light
+			_draw_text("<", Vector2(col_x + 4.0, difficulty_rect.position.y + 20.0), 6.0, difficulty_focus_color)
+			_draw_text(">", Vector2(col_x + 486.0, difficulty_rect.position.y + 20.0), 6.0, difficulty_focus_color)
+			var difficulty_text := str(DIFFICULTIES[_debug_left_difficulty_index if side == 0 else _debug_right_difficulty_index])
+			_draw_text(difficulty_text, Vector2(col_x + 68.0, difficulty_rect.position.y + 20.0), 6.0, white)
 	# START button at the lower-right, same visual language as Solo's START.
 	var start_rect := _solo_start_rect()
 	if _debug_focus == 6:

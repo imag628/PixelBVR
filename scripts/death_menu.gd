@@ -37,14 +37,14 @@ const GLYPHS := {
 const TITLE := "SPLASHED"
 const BUTTON_LABELS := ["REMATCH", "MAIN MENU"]
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
-const BUTTON_SIZE := Vector2(380.0, 64.0)
-const BUTTON_BORDER_PX := 2.0
+const BUTTON_SIZE := Vector2(520.0, 96.0)
+const BUTTON_BORDER_PX := 3.0
 ## Buttons sit low on the screen, independent of the centred title.
-const BUTTON_TOP_FRACTION := 0.73
-const BUTTON_GAP := 22.0
+const BUTTON_TOP_FRACTION := 0.70
+const BUTTON_GAP := 24.0
 ## Twice the previous 16px-per-pixel title: 160px tall, 1504px wide.
 const TITLE_PIXEL_SCALE := 32.0
-const BUTTON_PIXEL_SCALE := 6.0
+const BUTTON_PIXEL_SCALE := 8.0
 
 ## Root screen-space HUD Controls to hide when the Splashed fade starts. All
 ## aircraft-attached world markers hide immediately on explosion. BattleFrame

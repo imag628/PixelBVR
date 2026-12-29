@@ -175,9 +175,9 @@ func setup(player_node: Node2D, tracker_node: Node, target_node: Node2D, particl
 	alive = true
 	_prev_target_position = _target.global_position if _target != null else global_position
 
-	if _tracker != null and int(_tracker.get("state")) == 1:
+	if _target != null and _datalink_available():
 		mode = Mode.DATALINK
-		var estimate: Dictionary = _tracker.call("get_lock_estimate")
+		var estimate: Dictionary = _get_datalink_estimate()
 		if not estimate.is_empty():
 			_last_est_position = estimate["position"]
 			_last_est_velocity_kmh = estimate["velocity_kmh"]
@@ -192,7 +192,7 @@ func _physics_process(delta: float) -> void:
 	if not alive or delta <= 0.0:
 		return
 	var target_alive := _target_is_alive()
-	if not target_alive:
+	if _target != null and not target_alive:
 		_handle_dead_target()
 
 	var previous_position := global_position
@@ -261,8 +261,8 @@ func _update_mode(delta: float) -> void:
 			# does not apply while datalink is in use.
 			if _target_in_track_envelope():
 				_begin_active_track()
-			elif int(_tracker.get("state")) == 1:
-				var estimate: Dictionary = _tracker.call("get_lock_estimate")
+			elif _datalink_available():
+				var estimate: Dictionary = _get_datalink_estimate()
 				if not estimate.is_empty():
 					_last_est_position = estimate["position"]
 					_last_est_velocity_kmh = estimate["velocity_kmh"]
@@ -272,11 +272,10 @@ func _update_mode(delta: float) -> void:
 				# Enter inertial search, whose autonomous acquisition uses +/-15 deg.
 				_begin_inertial_search(_last_est_position, _last_est_velocity_kmh)
 		Mode.STRAIGHT_SEARCH:
-			if _target_in_search_envelope():
-				_begin_active_track()
+			_try_acquire_target()
 		Mode.INERTIAL_SEARCH:
-			if _target_in_search_envelope():
-				_begin_active_track()
+			if _try_acquire_target():
+				pass
 			else:
 				_inertial_age += delta
 		Mode.ACTIVE_TRACK:
@@ -376,9 +375,13 @@ func _target_in_track_envelope() -> bool:
 
 
 func _target_in_seeker_envelope(half_angle_deg: float) -> bool:
-	if not _target_is_alive():
+	return _candidate_in_seeker_envelope(_target, half_angle_deg)
+
+
+func _candidate_in_seeker_envelope(candidate: Node2D, half_angle_deg: float) -> bool:
+	if candidate == null or not is_instance_valid(candidate) or not bool(candidate.get("alive")):
 		return false
-	var to_target: Vector2 = _target.global_position - global_position
+	var to_target: Vector2 = candidate.global_position - global_position
 	var distance := to_target.length()
 	if distance > GameUnits.km_to_world_pixels(seeker_range_km):
 		return false
@@ -386,6 +389,54 @@ func _target_in_seeker_envelope(half_angle_deg: float) -> bool:
 		return true
 	var forward := Vector2.UP.rotated(rotation)
 	return absf(wrapf(forward.angle_to(to_target), -PI, PI)) <= deg_to_rad(half_angle_deg) + SEEKER_ANGLE_EPSILON_RAD
+
+
+## First acquisition for an unbound (unlocked-launch) missile: its own seeker
+## may pick any live radar target entering the +/-15 deg / seeker-range search
+## envelope. A bound missile keeps its original target until that target dies.
+func _try_acquire_target() -> bool:
+	if _target != null:
+		if _target_is_alive() and _target_in_seeker_envelope(seeker_search_half_angle_deg):
+			_begin_active_track()
+			return true
+		return false
+	for candidate in _seeker_candidates():
+		if _candidate_in_seeker_envelope(candidate, seeker_search_half_angle_deg):
+			_target = candidate
+			_prev_target_position = candidate.global_position
+			_begin_active_track()
+			return true
+	return false
+
+
+func _seeker_candidates() -> Array:
+	if _tracker == null or not is_instance_valid(_tracker) or not _tracker.has_method("get_seeker_targets"):
+		return []
+	return _tracker.call("get_seeker_targets")
+
+
+## Legacy TargetTracker: `state == 1` plus get_lock_estimate().
+## New RadarSystem: per-bound-target datalink availability/estimate.
+func _datalink_available() -> bool:
+	if not _target_is_alive() or _tracker == null or not is_instance_valid(_tracker):
+		return false
+	if _tracker.has_method("is_datalink_available_for"):
+		return bool(_tracker.call("is_datalink_available_for", _target))
+	return int(_tracker.get("state")) == 1
+
+
+func _get_datalink_estimate() -> Dictionary:
+	if _target == null or _tracker == null or not is_instance_valid(_tracker):
+		return {}
+	if _tracker.has_method("get_datalink_estimate_for"):
+		return _tracker.call("get_datalink_estimate_for", _target)
+	if int(_tracker.get("state")) == 1:
+		return _tracker.call("get_lock_estimate")
+	return {}
+
+
+func _uses_radar_system_interface() -> bool:
+	return _tracker != null and is_instance_valid(_tracker) and _tracker.has_method("get_datalink_estimate_for")
 
 
 func _turn_toward_estimate(estimate: Dictionary, delta: float) -> float:
@@ -510,8 +561,14 @@ func _refresh_lock_quality() -> void:
 	required_dv += (lock_req_max_dv_kmh - lock_req_min_dv_kmh) * pow(distance_fraction, GameConfig.LOCK_REQ_CURVE_POWER)
 	var chaff_factor := 1.0
 	if _chaff_field != null and is_instance_valid(_chaff_field) and _chaff_field.has_method("get_chaff_factor"):
-		var forward := Vector2.UP.rotated(rotation)
-		chaff_factor = clampf(float(_chaff_field.call("get_chaff_factor", global_position, seeker_range_km, forward, seeker_track_half_angle_deg)), 0.01, 1.0)
+		if _uses_radar_system_interface() and _chaff_field.has_method("get_target_chaff_factor"):
+			# New radar missile: use the new radar's +/-7.5 deg corridor factor
+			# from the missile's own position toward its bound target. Formal
+			# legacy modes keep the old missile-seeker chaff rule below.
+			chaff_factor = clampf(float(_chaff_field.call("get_target_chaff_factor", global_position, _target.global_position)), 0.01, 1.0)
+		else:
+			var forward := Vector2.UP.rotated(rotation)
+			chaff_factor = clampf(float(_chaff_field.call("get_chaff_factor", global_position, seeker_range_km, forward, seeker_track_half_angle_deg)), 0.01, 1.0)
 	_current_chaff_factor = chaff_factor
 	# required_dv is interpolated directly from the configured actual gate
 	# endpoints (q=1, no chaff). Only the per-missile quality roll and chaff

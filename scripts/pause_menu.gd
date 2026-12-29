@@ -25,14 +25,14 @@ const GLYPHS := {
 
 const BUTTON_LABELS := ["RESUME", "REMATCH", "MAIN MENU"]
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
-const WINDOW_SIZE := Vector2(560.0, 456.0)
+const WINDOW_SIZE := Vector2(720.0, 600.0)
 const WINDOW_BORDER_PX := 4.0
-const BUTTON_SIZE := Vector2(380.0, 64.0)
-const BUTTON_BORDER_PX := 2.0
-const BUTTON_TOP_OFFSET := 150.0
-const BUTTON_GAP := 22.0
-const TITLE_PIXEL_SCALE := 8.0
-const BUTTON_PIXEL_SCALE := 6.0
+const BUTTON_SIZE := Vector2(520.0, 96.0)
+const BUTTON_BORDER_PX := 3.0
+const BUTTON_TOP_OFFSET := 170.0
+const BUTTON_GAP := 24.0
+const TITLE_PIXEL_SCALE := 10.0
+const BUTTON_PIXEL_SCALE := 8.0
 
 @export var ui_shake_path: NodePath
 @export var player_path: NodePath

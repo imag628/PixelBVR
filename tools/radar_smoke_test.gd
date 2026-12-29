@@ -195,6 +195,15 @@ func _run() -> void:
 	player.rotation += PI  # turn around: all three leave the cone together
 	await _frames(24)  # ~0.4 s outside: still inside the 1 s tolerance
 	var marks: Node = world.get_node("RadarMarksWorld")
+	var tri_points: PackedVector2Array = marks.call("triangle_outline_points", Vector2(100.0, 200.0), Vector2.RIGHT)
+	_check(tri_points.size() == 4 and tri_points[0].is_equal_approx(tri_points[3]), "level-3 triangle outline is a closed path (hollow stroke, not filled polygon)")
+	var tri_side_a := tri_points[0].distance_to(tri_points[1])
+	var tri_side_b := tri_points[1].distance_to(tri_points[2])
+	var tri_side_c := tri_points[2].distance_to(tri_points[0])
+	_check(absf(tri_side_a - tri_side_b) < 0.001 and absf(tri_side_b - tri_side_c) < 0.001, "level-3 outline is an equilateral triangle")
+	_check(absf(float(marks.get("triangle_radius_world")) - 12.0 / 3.306666667) < 0.001, "level-3 triangle circumradius is reduced from 15 to 12 reference px")
+	_check(absf(float(marks.get("triangle_line_width_world")) - 2.5 / 3.306666667) < 0.001, "hollow triangle has a 2.5 reference px outline stroke")
+	_check((tri_points[0] - Vector2(100.0, 200.0)).normalized().is_equal_approx(-Vector2.RIGHT), "level-3 triangle apex still points inward toward the aircraft")
 	var tolerance_snapshots: Array = radar.call("get_snapshots")
 	_check(tolerance_snapshots.size() == 3, "within 1 s tolerance all three targets are still valid snapshots")
 	var any_ghost_in_tolerance := false

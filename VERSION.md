@@ -1,14 +1,15 @@
 # PixelBVR — v0.23
 
-**版本标注：v0.22 后的功能发布版（中英双语、单机 1v1 任务结算、新雷达玩家端 RADAR TEST、安卓调试手势、雷达触屏按钮、删除导弹 C 参数、GHOST 方位修正）**
+**版本标注：v0.22 后的功能发布版（中英双语、单机 1v1 任务结算、新雷达玩家端 RADAR TEST、新雷达导弹与多目标数据链、空心三角、局内菜单放大、死亡不自动切视角、安卓调试手势与雷达触屏按钮、删除导弹 C 参数、GHOST 方位修正）**
 
 - 版本号：**v0.23**
 - 快照日期：**2026-12-29**（Asia/Shanghai）
 - 作者：**imag**；邮箱：**chen_czy_mc@163.com**
 - 面向用户的更新日志：`updates.txt`（只在用户明确说“作为新版本打包”时在**最前面**加入新版本条目，当前顺序 v0.23 → v0.22 → v0.21 → v0.20 → v0.13 → Android 早期预览 v0.1.0 → v0.12 → v0.11 → v0.1）
-- 参考构建：`builds/windows/PixelBVR.exe`，导出时间 2026-12-29 10:44:57（v0.23 发布构建），106,206,128 bytes，SHA-256 `9c5304e01d645fff94e76e83c647dfde7a19c823dd3e23aadc0f13aaeb580a53`
-- 发布包：`release/PixelBVR_v0.23_windows_x64.zip`（38,894,758 bytes），SHA-256 `4ca00cf62a37e0fa6bda94410612054eeb735c93064ea543e5ae7938c10a4516`；干净白名单包，仅含 `PixelBVR.exe / README.txt / updates.txt / LICENSE / licenses/Godot-LICENSE.txt`，解压后 headless 启动退出码 0、无配置错误；`release/SHA256SUMS.txt` 已加入 v0.23（旧 v0.22/v0.21/v0.20/v0.13/v0.12/v0.11 与旧 Android 预览 APK 保留）。
-- 安卓预览：`release/PixelBVR_android_v0.2.1_debug.apk`（29,074,408 bytes），SHA-256 `d0f36bb430444a4510d7981e42b5fbf4651763df0483f77066fb6325dfe5eefe`；versionName `0.2.1` / versionCode 3、arm64-v8a、debug 签名（v2/v3 校验通过），应用包 `com.example.pixelbvr`；`builds/android/PixelBVR-debug.apk` 与其哈希一致；`release/SHA256SUMS_android_v0.2.1.txt`、`release/ANDROID_v0.2.1_RELEASE_NOTES.md`。
+- 参考构建：`builds/windows/PixelBVR.exe`，导出时间 2026-12-29 11:52:21（v0.23 最终发布构建，覆盖 10:44 的旧 v0.23 构建），106,209,632 bytes，SHA-256 `b9b4173c21162a4bc2737c9b06d892bd78071937e83058af143bacf339c11e54`
+- 发布包：`release/PixelBVR_v0.23_windows_x64.zip`（38,898,876 bytes），SHA-256 `726dcd327282a177d9ca72a441681a3a701431fafbd37d2842d8dcc3cba9040c`；干净白名单包，仅含 `PixelBVR.exe / README.txt / updates.txt / LICENSE / licenses/Godot-LICENSE.txt`，解压后 headless 启动退出码 0、无配置错误；`release/SHA256SUMS.txt` 与 `release/SHA256SUMS_v0.23.txt` 已更新为本次最终构建（旧 v0.22/v0.21/v0.20/v0.13/v0.12/v0.11 与旧 Android 发布 APK 保留）。
+- 安卓已发布旧包：`release/PixelBVR_android_v0.2.1_debug.apk`（29,074,408 bytes），SHA-256 `d0f36bb430444a4510d7981e42b5fbf4651763df0483f77066fb6325dfe5eefe`；versionName `0.2.1` / versionCode 3、arm64-v8a、debug 签名（v2/v3 校验通过），应用包 `com.example.pixelbvr`；`release/SHA256SUMS_android_v0.2.1.txt`、`release/ANDROID_v0.2.1_RELEASE_NOTES.md` 保留。
+- 安卓私测包（**未发布**，仅本地构建并发送给用户）：`builds/android/PixelBVR_android_v0.23.0_private_debug.apk`（29,078,504 bytes），SHA-256 `73a4985b0eea456f622d6fe422f79d87acaa62459db5df838a32052c31ebe940`；versionName `0.23.0` / versionCode 4、arm64-v8a、debug 签名（v2/v3 通过）；`builds/android/PixelBVR-debug.apk` 与其哈希一致；未写入 `release/`、未上传 GitHub Release。
 - 前序快照：`backups/PixelBVR_v0.1_pre_ai_implementation_2026-12-25.zip`（开始实装 AI 前的当前版本，ZIP SHA-256 `772BD397B881B4503CF66C6F20D242CBAE11FF6238756F9EC44DC080CBF72B83`）
 - 更早基线：`backups/PixelBVR_v0.0_pre_ai_2026-12-20.zip`（保持不动）
 
@@ -106,3 +107,12 @@
 
 - 新雷达 GHOST 方位修正（2026-12-29）：radar_marks_world.gd 不再把一至三级/光标图标夹到 ±搜索半角，改由 marker_radial 使用 wrap 到 ±π 的真实 relative bearing；容忍、GHOST（含四级 GHOST 三角）持续指向真实方位，不卡虚线端点。design/radar_system.md 更新；radar_smoke_test 增加 3 个容忍 + 3 个 GHOST 的方位断言并 ALL PASS；预览 design/radar_ghost_bearing_fix_preview.png；全回归（import/startup/AI/RADAR/PVP/I18N/MISSILE_QUALITY/PC_TOUCH/ANDROID_EARLY）通过。未重导安卓 APK/PC exe，未上传/未提交。
 - v0.23 双端构建（2026-12-29）：PC release exe 106,206,128 bytes SHA-256 9c5304e01d645fff94e76e83c647dfde7a19c823dd3e23aadc0f13aaeb580a53；白名单 zip release/PixelBVR_v0.23_windows_x64.zip 38,894,758 bytes SHA-256 4ca00cf62a37e0fa6bda94410612054eeb735c93064ea543e5ae7938c10a4516（5 文件无配置，解压 headless 退出 0、无 config_errors）。Android release/PixelBVR_android_v0.2.1_debug.apk 29,074,408 bytes SHA-256 d0f36bb430444a4510d7981e42b5fbf4651763df0483f77066fb6325dfe5eefe；versionName 0.2.1/code 3，v2/v3 签名通过，包内三份 missiles.json 无 capability、词表 武器/切/锁 正确。更新 README.txt/updates.txt、V0.23_RELEASE_NOTES.md、ANDROID_v0.2.1_RELEASE_NOTES.md 与 SHA 文件；旧包保留。未上传/未提交。
+
+- 新雷达三级三角改为大号空心等边三角（2026-12-29）：RadarMarksWorld triangle_radius_world 10→18 参考像素，triangle_line_width_world=3 参考像素，draw_colored_polygon 改闭合等边 triangle_outline_points + draw_polyline 空心描边；顶点仍朝本机，四级白线穿过空心中心，GHOST 同步。design/radar_system.md 更新；radar_smoke_test 新增闭合/等边/半径18/描边3/向心断言 ALL PASS；预览更新 radar_test_tracked_preview/radar_test_locked_preview/radar_ghost_bearing_fix_preview，新增 radar_test_level3_hollow_preview；import/startup/AI/RADAR/PVP/I18N/PC_TOUCH/ANDROID_EARLY 全通过；未重导 APK/PC exe、未提交推送。
+
+- 新雷达玩家导弹与持续数据链接入（2026-12-29，RADAR TEST）：RadarSystem 新增 is_datalink_available_for / get_datalink_estimate_for / get_seeker_targets；MissileManager.use_new_radar 由 MatchController 注入；missile.gd 数据链通用接口兼容旧 TargetTracker，发射绑定当前四级（无四级为空→直飞 STRAIGHT_SEARCH 自主捕获任意存活目标）；绑定目标仍存活且被雷达跟踪（≥2级，含1s容忍）即持续数据链，切换当前四级不切断旧导弹数据链；降到1级/GHOST/死亡断链→主动或惯导搜索，离开后永不重连；多弹多目标独立；新雷达导弹主动追踪箔条改用 ±7.5° 走廊因子，正式旧模式保持旧规则；近炸仍只判绑定目标。新增 tools/radar_missile_test.gd ALL PASS（两弹两目标、断链不重连、无锁自主捕获、真实近炸击毁 R2）；预览 design/radar_missile_datalink_preview.png；design/radar_system.md 更新；全回归通过；未重导 APK/PC exe、未提交推送。
+
+- UI/调试四项修正（2026-12-29，双端共用）：三级三角 18→15 参考像素（空心/3描边/向心不变）；RADAR TEST 隐藏难度行、焦点与点击跳过 3/5，AI VS AI 保留；暂停窗口720×600/按钮520×96/字8/标题10，死亡按钮520×96/字8，PVP遮罩700×96/字8（含暂停/结算/MISSION），边框3；Debug 观察目标死亡不再自动 cycle_view，保留当前视角，V 仍手动切换。新增 ui_fixes_test.gd ALL PASS；全回归通过；预览更新 debug_radar_no_difficulty_preview、pause_menu_preview、death_menu_preview、mission_accomplished_preview 及 15px 雷达预览；design/debug_view.md、radar_system.md 更新；未重打包 APK/PC exe、未提交。
+
+- 三级三角再次缩小（2026-12-29）：triangle_radius_world 15→12 参考像素，triangle_line_width_world 3→2.5；空心等边/向心/四级光标与 GHOST 同步不变；radar_smoke_test 断言 12/2.5；design/radar_system.md 与五个雷达预览更新；import/startup/AI/RADAR/RADAR_MISSILE 回归通过；未重打包/未提交。
+- v0.23 最终覆盖构建（2026-12-29）：PC builds/windows/PixelBVR.exe 导出 11:52:21，106,209,632 bytes，SHA-256 b9b4173c21162a4bc2737c9b06d892bd78071937e83058af143bacf339c11e54；release/PixelBVR_v0.23_windows_x64.zip 覆盖为 38,898,876 bytes，SHA-256 726dcd327282a177d9ca72a441681a3a701431fafbd37d2842d8dcc3cba9040c；白名单/解压 headless 通过、无 config_errors；release 说明与 SHA 文件同步。Android 私测 builds/android/PixelBVR_android_v0.23.0_private_debug.apk 29,078,504 bytes，SHA-256 73a4985b0eea456f622d6fe422f79d87acaa62459db5df838a32052c31ebe940，versionName 0.23.0/code4，v2/v3 签名与包内容校验通过；未写入 release/、未发布，仅通过 QQ 私发；旧 Android v0.2.1 保留。未提交/推送。
