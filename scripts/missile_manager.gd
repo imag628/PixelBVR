@@ -15,8 +15,6 @@ signal missile_fired(missile: Node2D)
 @export var weapon_state_path: NodePath
 @export var chaff_field_path: NodePath
 @export var trail_rate: float = 25.0
-## Lock capability of the missile model fired here (higher is better; 100 baseline).
-@export var missile_lock_capability: float = 100.0
 
 var _player: Node2D
 var _tracker: Node
@@ -33,7 +31,6 @@ var _missile_id: String = "aim_120d"
 var _last_missile: Node2D = null
 var _last_terminal_status: String = "NONE"
 var _has_last_launch: bool = false
-var _last_capability: float = 100.0
 var _last_quality: float = 1.0
 
 
@@ -88,14 +85,12 @@ func _try_fire() -> bool:
 	var config := GameConfig.get_missile(_missile_id)
 	missile.apply_config(config)
 	var visual: Dictionary = config.get("visual", {})
-	var lock_quality: Dictionary = config.get("lock_quality", {})
 	missile.setup(
 		_player,
 		_tracker,
 		_enemy,
 		_particle_field,
 		float(visual.get("trail_rate", trail_rate)),
-		float(lock_quality.get("capability", missile_lock_capability)),
 		_chaff_field
 	)
 	missile.connect("finished", Callable(self, "_on_missile_finished").bind(missile))
@@ -103,7 +98,6 @@ func _try_fire() -> bool:
 	_last_missile = missile
 	_has_last_launch = true
 	_last_terminal_status = "ACTIVE"
-	_last_capability = float(missile.get("lock_capability"))
 	_last_quality = float(missile.get("quality_roll"))
 	_cooldown = GameConfig.MISSILE_LAUNCH_COOLDOWN_SECONDS
 	missile_fired.emit(missile)
@@ -146,14 +140,11 @@ func get_debug_lock_metrics() -> Dictionary:
 	var metrics := {
 		"valid": false,
 		"has_launch": _has_last_launch,
-		"capability": _last_capability,
 		"quality": _last_quality,
 	}
 	if _last_missile != null and is_instance_valid(_last_missile) and bool(_last_missile.get("alive")):
 		var live: Dictionary = _last_missile.call("get_lock_quality_metrics")
-		metrics["capability"] = float(live.get("capability", _last_capability))
 		metrics["quality"] = float(live.get("quality", _last_quality))
-		_last_capability = metrics["capability"]
 		_last_quality = metrics["quality"]
 		if bool(live.get("valid", false)):
 			metrics["valid"] = true

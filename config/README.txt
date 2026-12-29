@@ -76,8 +76,8 @@ missiles.json
 - agility.turn_deadtime_seconds：进入末段前的有效时间；turn_rate_cap_deg_s：转向速率上限。
 - agility.lift_corner_speed_kmh：升力拐点速度；turn_drag_c：诱导阻力系数。
 - seeker.range_km：导引头作用距离；search_half_angle_deg / track_half_angle_deg：搜索/跟踪半角。
-- lock_quality.capability / quality_roll_min / quality_roll_max：锁定能力与每发随机品控范围；capability 以100为基准，品控 q 会缩放门限。
-- lock_quality.required_dv_min_kmh / required_dv_max_kmh：主动追踪在近端（1km）和远端（seeker.range_km）的**直接实际门限上下限**（km/h），以 C=100、q=1、无箔条为基准；门限曲线 = 下限 + (上限-下限)×x³，再乘 100/(capability×q×箔条因子)。每型导弹分别配置，不是全局固定值。
+- lock_quality.quality_roll_min / quality_roll_max：发射时每发随机品控 q 的范围（当前 0.8–1.2）；q 线性缩放门限（q 越低，所需 Δv 越高）。旧的 C 能力值字段已删除。
+- lock_quality.required_dv_min_kmh / required_dv_max_kmh：主动追踪在近端（1km）和远端（seeker.range_km）的**直接实际门限上下限**（km/h），以 q=1、无箔条为基准；门限曲线 = 下限 + (上限-下限)×x³，再除以（q×箔条因子）。每型导弹分别配置，不是全局固定值。
 - warhead.fuse_radius_km：近炸引信半径；warhead.proximity_fuse_enabled：是否启用近炸引信。
 
 示例：把雷达搜索距离从 40km 改成 45km

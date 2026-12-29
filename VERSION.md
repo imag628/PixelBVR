@@ -1,13 +1,14 @@
-﻿# PixelBVR — v0.22
+# PixelBVR — v0.23
 
-**版本标注：v0.21 后的修复发布版（菜单闪退、PvP 右侧流畅度与死亡标记、触屏高频连点、开局满挂、CUSTOM 条目过滤、GUN 右对齐）**
+**版本标注：v0.22 后的功能发布版（中英双语、单机 1v1 任务结算、新雷达玩家端 RADAR TEST、安卓调试手势、雷达触屏按钮、删除导弹 C 参数、GHOST 方位修正）**
 
-- 版本号：**v0.22**
-- 快照日期：**2026-12-28**（Asia/Shanghai）
+- 版本号：**v0.23**
+- 快照日期：**2026-12-29**（Asia/Shanghai）
 - 作者：**imag**；邮箱：**chen_czy_mc@163.com**
-- 面向用户的更新日志：`updates.txt`（只在用户明确说“作为新版本打包”时在**最前面**加入新版本条目，当前顺序 v0.22 → v0.21 → v0.20 → v0.13 → Android 早期预览 v0.1.0 → v0.12 → v0.11 → v0.1）
-- 参考构建：`builds/windows/PixelBVR.exe`，导出时间 2026-12-28 18:49:54（v0.22 正式发布构建），SHA-256 `4454ECFC9E55D16B4DC06D318861E8392E32C2B90B33B41B68ABB3DB4EF6CCDC`
-- 发布包：`release/PixelBVR_v0.22_windows_x64.zip`（38,847,943 bytes），SHA-256 `077E2D7FF32FE3EDE077D3AD4A86377B06F58FFBB2C7A595B84A868598F8822B`；干净白名单包，仅含 `PixelBVR.exe / README.txt / updates.txt / LICENSE / licenses/Godot-LICENSE.txt`，解压后 headless 启动校验通过；`release/SHA256SUMS.txt` 已加入 v0.22（旧 v0.21/v0.20/v0.13/v0.12/v0.11 与 Android 早期预览 APK 保留）。
+- 面向用户的更新日志：`updates.txt`（只在用户明确说“作为新版本打包”时在**最前面**加入新版本条目，当前顺序 v0.23 → v0.22 → v0.21 → v0.20 → v0.13 → Android 早期预览 v0.1.0 → v0.12 → v0.11 → v0.1）
+- 参考构建：`builds/windows/PixelBVR.exe`，导出时间 2026-12-29 10:44:57（v0.23 发布构建），106,206,128 bytes，SHA-256 `9c5304e01d645fff94e76e83c647dfde7a19c823dd3e23aadc0f13aaeb580a53`
+- 发布包：`release/PixelBVR_v0.23_windows_x64.zip`（38,894,758 bytes），SHA-256 `4ca00cf62a37e0fa6bda94410612054eeb735c93064ea543e5ae7938c10a4516`；干净白名单包，仅含 `PixelBVR.exe / README.txt / updates.txt / LICENSE / licenses/Godot-LICENSE.txt`，解压后 headless 启动退出码 0、无配置错误；`release/SHA256SUMS.txt` 已加入 v0.23（旧 v0.22/v0.21/v0.20/v0.13/v0.12/v0.11 与旧 Android 预览 APK 保留）。
+- 安卓预览：`release/PixelBVR_android_v0.2.1_debug.apk`（29,074,408 bytes），SHA-256 `d0f36bb430444a4510d7981e42b5fbf4651763df0483f77066fb6325dfe5eefe`；versionName `0.2.1` / versionCode 3、arm64-v8a、debug 签名（v2/v3 校验通过），应用包 `com.example.pixelbvr`；`builds/android/PixelBVR-debug.apk` 与其哈希一致；`release/SHA256SUMS_android_v0.2.1.txt`、`release/ANDROID_v0.2.1_RELEASE_NOTES.md`。
 - 前序快照：`backups/PixelBVR_v0.1_pre_ai_implementation_2026-12-25.zip`（开始实装 AI 前的当前版本，ZIP SHA-256 `772BD397B881B4503CF66C6F20D242CBAE11FF6238756F9EC44DC080CBF72B83`）
 - 更早基线：`backups/PixelBVR_v0.0_pre_ai_2026-12-20.zip`（保持不动）
 
@@ -95,3 +96,13 @@
 - A4 双面打印参考文件（2026-12-28）：新增 tools/build_reference_sheet.py，读取现行 localization/ui.json 与 official/{aircraft,missiles}.json，生成 design/PixelBVR_A4_Reference_2026-12-28.pdf（A4 纵向 2 页：正面 144 条核心中英词表；反面 F-35A 32 叶字段 + AIM-120D 27 叶字段的完整 JSON、单位与设计速记）、同名可编辑 DOCX 与 _full_glossary.csv（完整 304 条双语审校表，带方向/正面分组/校订列）。两页预览 PNG 存 design/。未导出 exe、未改版本号/updates.txt/release/，未提交未推送。
 
 - 新雷达第一版（玩家端）+ RADAR TEST 调试模式（2026-12-29，v0.22 后开发，未发版、未提交）：新增 RadarSystem（逐目标 1-4 级、质量公式 Δv_req=20+280×x³、2s 升级/3s 降级、1s 容忍、5s GHOST、Q 循环/X 锁定解锁替换）、radar_marks_world/readout HUD（等半径圆/三角、四级白线、仅四级显示型号、三级距离优先规则）、小地图分级符号、新机载雷达箔条因子（目标方向 ±7.5°、无距离门槛、边缘/云内计入）。GameSettings 新增 radar_cycle(Q)/radar_lock(X) 改键；改键页 10 行布局。Debug 页新增 RADAR TEST：玩家在左 (20,50)km 手动飞行，右侧三架无 AI 靶机 (50,32)/(56,50)/(46,68)km 朝玩家初始点 700km/h 直线巡航；无正式结算，旧 HUD/RWR 隐藏，V 默认玩家左视角并循环 4 机+全图。新雷达只在 RADAR TEST 封测，正式 Solo/LAN/PVP 与旧 AI/导弹逻辑保持旧单目标层；导弹数据链多目标/全机近炸/新多源 RWR/AI/PVP N/M/音效/大角度弧布局未接。新增 tools/radar_smoke_test.gd 全部 PASS，旧 ai_smoke/PVP/i18n 回归全部 PASS；真实渲染预览 design/radar_test_*.png，说明 design/radar_system.md；版本仍 v0.22，未导出、未改 updates/release、未提交推送。
+
+- Android 早期预览 v0.2.0 Debug（2026-12-29）：重新导出 debug APK（0.2.0/code 2，29,074,408 bytes，SHA-256 636649254dd8c94f6c5f149648ad99ea7e21988c39466a2da1f44f57321a4d2d，builds/android/PixelBVR-debug.apk 与 release/PixelBVR_android_v0.2.0_debug.apk）。包含双语、1v1 任务结算/REMATCH、共享触控/满挂/GUN/防重入修复；继续隐藏 LAN/PVP/Aircrafts/Config。新增安卓 5 连点版本号开启调试并进入 Debug 页；RADAR TEST 安卓触屏 CYCLE/LOCK 按钮；隐藏旧 EnemyMissileReadout。新增 tools/android_early_test.gd 全 PASS，安卓预览图和 release 说明/校验文件；未真机验证、未上传 Release、未导出 PC exe，未提交推送。
+
+- 删除导弹锁定质量 C / capability（2026-12-29）：missile.gd 移除 LOCK_CAPABILITY_REFERENCE/lock_capability/setup 参数/指标 capability；实际门限=curve/(q×箔条因子)，无隐藏倍率；MissileManager/EnemyMissileManager 移除导弹能力字段与传参；official/config/builds 三份 missiles.json 删除 capability；ConfigEditor、UI 词表、config README、design/config_design 同步。新增 tools/missile_quality_test.gd ALL PASS（q=1 10km=173.358，q=0.8→216.698，q=1.2→144.465）；AI/RADAR/PVP/I18N/ANDROID_EARLY 全回归 PASS。安卓 v0.2.0 同步重新导出（29,074,408 bytes，SHA-256 636649254dd8c94f6c5f149648ad99ea7e21988c39466a2da1f44f57321a4d2d），包内 missiles JSON 无 capability，本地说明与 SHA 文件更新；PC exe 未重导、未上传 Release、未提交推送。
+- 安卓触屏雷达按钮微调（2026-12-29）：RADAR TEST 的 CYCLE/LOCK 触屏键改为 132×132 基础尺寸（安卓 165×165）近似正方形，排在开火键左侧上下排列；中文标签“切/锁”，英文 CYCLE/LOCK；武器选择触屏键 SWITCH→WEAPON（中文“武器”）。词表更新 CYCLE→切、LOCK→锁、新增 WEAPON→武器；android_early_test 更新并 ALL PASS；安卓预览更新；v0.2.0 再次重导出最终 SHA-256 636649254dd8c94f6c5f149648ad99ea7e21988c39466a2da1f44f57321a4d2d（29,074,408 bytes），本地 release 说明与 SHA 文件同步；未重导 PC、未上传、未提交。
+
+- PC 触屏模式同步雷达按钮（2026-12-29）：去掉 `_radar_buttons_enabled` 的 Android-only 限制；PC/安卓在 Touch Mode ON + RADAR TEST 共用同样的两个方形“切/锁”按钮（FIRE 左侧上下排）与“武器”标签；Touch Mode OFF 隐藏整个触控。新增 tools/pc_touch_radar_test.gd ALL PASS；PC 预览 design/radar_test_pc_touch_preview.png、radar_test_pc_touch_locked_preview.png；ANDROID_EARLY/RADAR/I18N 回归 PASS；安卓 APK 本次未重导（行为未变，最终哈希 636649254dd8c94f6c5f149648ad99ea7e21988c39466a2da1f44f57321a4d2d）；未重导 PC、未上传/未提交。
+
+- 新雷达 GHOST 方位修正（2026-12-29）：radar_marks_world.gd 不再把一至三级/光标图标夹到 ±搜索半角，改由 marker_radial 使用 wrap 到 ±π 的真实 relative bearing；容忍、GHOST（含四级 GHOST 三角）持续指向真实方位，不卡虚线端点。design/radar_system.md 更新；radar_smoke_test 增加 3 个容忍 + 3 个 GHOST 的方位断言并 ALL PASS；预览 design/radar_ghost_bearing_fix_preview.png；全回归（import/startup/AI/RADAR/PVP/I18N/MISSILE_QUALITY/PC_TOUCH/ANDROID_EARLY）通过。未重导安卓 APK/PC exe，未上传/未提交。
+- v0.23 双端构建（2026-12-29）：PC release exe 106,206,128 bytes SHA-256 9c5304e01d645fff94e76e83c647dfde7a19c823dd3e23aadc0f13aaeb580a53；白名单 zip release/PixelBVR_v0.23_windows_x64.zip 38,894,758 bytes SHA-256 4ca00cf62a37e0fa6bda94410612054eeb735c93064ea543e5ae7938c10a4516（5 文件无配置，解压 headless 退出 0、无 config_errors）。Android release/PixelBVR_android_v0.2.1_debug.apk 29,074,408 bytes SHA-256 d0f36bb430444a4510d7981e42b5fbf4651763df0483f77066fb6325dfe5eefe；versionName 0.2.1/code 3，v2/v3 签名通过，包内三份 missiles.json 无 capability、词表 武器/切/锁 正确。更新 README.txt/updates.txt、V0.23_RELEASE_NOTES.md、ANDROID_v0.2.1_RELEASE_NOTES.md 与 SHA 文件；旧包保留。未上传/未提交。

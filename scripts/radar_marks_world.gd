@@ -42,7 +42,6 @@ func _draw() -> void:
 		return
 	var center: Vector2 = _player.global_position
 	var forward := Vector2.UP.rotated(_player.global_rotation)
-	var half_angle: float = float(_radar_system.call("get_search_half_angle_rad"))
 	var snapshots: Array = _radar_system.call("get_snapshots")
 
 	# Markers are drawn low level -> high level; overlapping symbols intentionally
@@ -57,9 +56,7 @@ func _draw() -> void:
 			var drawn_level := 3 if is_cursor else level
 			if drawn_level != marker_level:
 				continue
-			var relative := wrapf(float(snapshot.get("bearing_rad", 0.0)), -PI, PI)
-			if half_angle < PI - 0.0001:
-				relative = clampf(relative, -half_angle, half_angle)
+			var relative := marker_radial(snapshot)
 			var radial := forward.rotated(relative)
 			var location := center + radial * arc_radius_world
 			var color := Color(1.0, 1.0, 1.0, alpha)
@@ -90,6 +87,16 @@ func _draw() -> void:
 			lock_line_width_world,
 			false
 		)
+
+
+## Bearing used to place a level-1..3 (or cursor) arc symbol around the player.
+## Always the remembered actual bearing relative to the nose; the radar's
+## coverage half-angle is NOT applied here. Active in-cone targets already lie
+## inside that cone, while targets in the 1 s exit tolerance or GHOSTs must
+## keep pointing at the target's last known bearing instead of sticking to the
+## end of the dashed range boundary.
+func marker_radial(snapshot: Dictionary) -> float:
+	return wrapf(float(snapshot.get("bearing_rad", 0.0)), -PI, PI)
 
 
 func _draw_inward_triangle(location: Vector2, radial: Vector2, color: Color) -> void:

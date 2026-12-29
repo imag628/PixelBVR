@@ -1,3 +1,15 @@
+v0.23
+新增简体中文 / English 双语界面：默认跟随系统语言，Settings → 语言 可随时切换；菜单、HUD、触控按钮、任务结算与提示均支持
+单机 1v1 任务结算：击毁敌机 10 秒后显示 MISSION ACCOMPLISHED，可选择 REMATCH / MAIN MENU
+新雷达玩家端封测（Debug → RADAR TEST）：1v3 靶机、分级追踪、光标、锁定、新雷达 HUD 与小地图；正式模式仍用旧雷达
+Debug 页新增 AI VS AI 与 RADAR TEST 模式选择；PC 仍用 Ctrl+Shift+D 开启调试模式
+安卓隐藏手势：主菜单 3.5 秒内连点版本号 5 次，开启调试模式并直接进入 Debug 页；重启后恢复隐藏
+RADAR TEST 触屏雷达按钮：FIRE 左侧上下排列两个近正方形按钮，中文“切 / 锁”（英文 CYCLE / LOCK）；PC 与安卓在 Touch Mode ON 时同样显示，关闭 Touch Mode 时隐藏
+触屏武器选择按钮由 SWITCH / 切换 改名为 WEAPON / 武器，避免与雷达的“切”混淆；键盘改键页的 SWITCH WEAPON 保持原名
+修复新雷达 GHOST 图标离范围后卡在扇区虚线边界的问题：现在按 GHOST 真实方位持续显示
+删除导弹锁定质量 C（capability）能力值：仅保留每发品控 q 与箔条因子；q=1 时门限数值与之前一致，配置编辑器不再出现该字段
+触屏修复：多点取消/失焦/松手自愈；新增中文 HUD 行距与布局适配；开局导弹满挂、GUN 弹药右对齐、菜单防重入等共享修复
+Android 早期预览版 v0.2.1（Debug，预发布）：arm64-v8a、debug 签名；继续隐藏 LAN / PVP / Aircrafts，默认开启 Touch Mode
 v0.22
 修复 PvP 结算/暂停菜单和单机/LAN 任务结算菜单点击按钮闪退的问题
 提升 PvP 右侧分屏流畅度；飞机被毁时立即隐藏该侧雷达虚线等机载标记

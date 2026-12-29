@@ -8,7 +8,7 @@ extends Node2D
 ##   fades linearly from full strength to zero over its lifetime.
 ## - Any active-radar missile (ACTIVE_TRACK) whose own seeker range circle
 ##   intersects a cloud inside its forward +-45 degree tracking sector gets a
-##   capability multiplier: one full-strength cloud
+##   lock-quality multiplier: one full-strength cloud
 ##   x0.95, stacking multiplicatively down to a x0.75 floor. Ownership never
 ##   matters: player and AI chaff affect both sides equally.
 ## - Player releases with E; AI calls try_deploy_ai() (the same _try_deploy
@@ -23,7 +23,7 @@ signal chaff_deployed(owner_id: String, world_position: Vector2)
 @export var cloud_lifetime_seconds: float = 4.0
 @export var radius_start_km: float = 0.0
 @export var radius_end_km: float = 0.4
-## A full-strength cloud multiplies seeker capability by (1 - 0.05) = 0.95.
+## A full-strength cloud multiplies the seeker lock-quality factor by (1 - 0.05) = 0.95.
 @export_range(0.0, 0.5, 0.01) var strength_per_cloud: float = 0.05
 ## Multiple clouds stack multiplicatively but never below x0.75.
 @export_range(0.0, 1.0, 0.01) var minimum_chaff_factor: float = 0.75

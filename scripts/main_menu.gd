@@ -13,6 +13,11 @@ const TITLE_ORIGIN := Vector2(400.0, 130.0)
 const TITLE_SCALE := 15.0
 const VERSION_ORIGIN := Vector2(408.0, 245.0)
 const VERSION_SCALE := 4.0
+## Android-only hidden gesture: five quick taps on the version label open the
+## debug page directly. Kept well away from the menu button rows.
+const VERSION_TAP_RECT := Rect2(330.0, 216.0, 460.0, 96.0)
+const ANDROID_DEBUG_TAP_COUNT := 5
+const ANDROID_DEBUG_TAP_WINDOW_MSEC := 3500
 const BUTTON_LABEL_X := 485.0
 const BUTTON_ARROW_X := 415.0
 const BUTTON_START_Y := 500.0
@@ -237,6 +242,8 @@ var _menu_click_player: AudioStreamPlayer
 var _dust_offset: Vector2 = Vector2.ZERO
 var _dust_velocity: Vector2 = Vector2.ZERO
 var _dust_rng := RandomNumberGenerator.new()
+var _android_version_taps: int = 0
+var _android_version_tap_last_msec: int = -100000
 
 
 func _ready() -> void:
@@ -627,6 +634,9 @@ func _gui_input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 					return
 		return
+	if _handle_android_debug_tap(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseMotion:
 		for i in range(ITEMS.size()):
 			if _button_rect(i).has_point(event.position) and bool(ITEMS[i]["enabled"]):
@@ -642,6 +652,32 @@ func _gui_input(event: InputEvent) -> void:
 					_activate(i)
 				get_viewport().set_input_as_handled()
 				return
+
+
+func _handle_android_debug_tap(event: InputEvent) -> bool:
+	## Android/Android-preview only. Five left-clicks from touch emulation on
+	## the small version label within 3.5 s enable the session debug mode and
+	## enter the Debug page directly. The PC Ctrl+Shift+D shortcut is untouched.
+	if not _is_android_early_layout():
+		return false
+	if not (event is InputEventMouseButton):
+		return false
+	var button := event as InputEventMouseButton
+	if not button.pressed or button.button_index != MOUSE_BUTTON_LEFT:
+		return false
+	if not VERSION_TAP_RECT.has_point(button.position):
+		return false
+	var now := Time.get_ticks_msec()
+	if _android_version_taps == 0 or now - _android_version_tap_last_msec > ANDROID_DEBUG_TAP_WINDOW_MSEC:
+		_android_version_taps = 0
+	_android_version_tap_last_msec = now
+	_android_version_taps += 1
+	if _android_version_taps >= ANDROID_DEBUG_TAP_COUNT:
+		_android_version_taps = 0
+		GameSettings.debug_mode = true
+		_play_menu_click()
+		_enter_debug_page()
+	return true
 
 
 func _activate(index: int) -> void:
@@ -2349,7 +2385,8 @@ func _draw_debug_page() -> void:
 		_draw_text(">", Vector2(465.0, 676.0), 8.0, white)
 	_draw_text("RADAR TEST", Vector2(535.0, 676.0), 8.0, white if (_debug_focus == 1 or _debug_selected_mode == "radar_test") else light)
 	_draw_text("PLAYER LEFT · 3 CRUISE TARGETS", Vector2(535.0, 748.0), 4.0, dim)
-	_draw_text("NEW RADAR · Q CYCLE / X LOCK", Vector2(535.0, 788.0), 4.0, dim)
+	var radar_hint := "NEW RADAR · TAP CYCLE / LOCK" if _is_android_early_layout() else "NEW RADAR · Q CYCLE / X LOCK"
+	_draw_text(radar_hint, Vector2(535.0, 788.0), 4.0, dim)
 	if _debug_focus == 7:
 		_draw_text(">", Vector2(465.0, 870.0), 8.0, white)
 	_draw_text("BACK", Vector2(535.0, 870.0), 8.0, white if _debug_focus == 7 else light)

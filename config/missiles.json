@@ -30,7 +30,6 @@
         "track_half_angle_deg": 45.0
       },
       "lock_quality": {
-        "capability": 100.0,
         "quality_roll_min": 0.8,
         "quality_roll_max": 1.2,
         "required_dv_min_kmh": 20.0,

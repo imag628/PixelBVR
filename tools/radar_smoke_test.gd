@@ -194,13 +194,21 @@ func _run() -> void:
 	_check(radar.call("get_fourth_target") == e2, "second scene: R2 is locked")
 	player.rotation += PI  # turn around: all three leave the cone together
 	await _frames(24)  # ~0.4 s outside: still inside the 1 s tolerance
+	var marks: Node = world.get_node("RadarMarksWorld")
 	var tolerance_snapshots: Array = radar.call("get_snapshots")
 	_check(tolerance_snapshots.size() == 3, "within 1 s tolerance all three targets are still valid snapshots")
 	var any_ghost_in_tolerance := false
+	var tolerance_markers_checked := 0
 	for snapshot in tolerance_snapshots:
 		if bool(snapshot["ghost"]):
 			any_ghost_in_tolerance = true
+		elif not bool(snapshot.get("in_cone", true)):
+			var tolerance_expected := wrapf(float(snapshot["bearing_rad"]), -PI, PI)
+			var tolerance_actual: float = float(marks.call("marker_radial", snapshot))
+			_check(absf(tolerance_actual - tolerance_expected) < 0.0001, "tolerance marker uses actual out-of-cone bearing (serial %d)" % int(snapshot.get("serial", -1)))
+			tolerance_markers_checked += 1
 	_check(not any_ghost_in_tolerance, "no GHOST appears during the 1 s tolerance")
+	_check(tolerance_markers_checked == 3, "all three tolerance markers outside the cone were checked")
 	var locked_snap := _snapshot_for_serial(radar, 2)
 	_check(int(locked_snap.get("level", 0)) == 4 and radar.call("get_fourth_target") == e2, "fourth target and its level are kept throughout tolerance")
 	await _frames(48)  # total > 1 s outside
@@ -211,6 +219,17 @@ func _run() -> void:
 			ghost_count += 1
 	_check(ghost_count == 3, "after 1 s outside all three become GHOSTs")
 	_check(radar.call("get_fourth_target") == null and radar.call("get_cursor_target") == null, "GHOSTs are not valid fourth/cursor targets")
+	var half_angle: float = float(radar.call("get_search_half_angle_rad"))
+	var ghost_markers_checked := 0
+	for snapshot in ghost_snapshots:
+		if not bool(snapshot.get("ghost", false)):
+			continue
+		var ghost_expected := wrapf(float(snapshot["bearing_rad"]), -PI, PI)
+		var ghost_actual: float = float(marks.call("marker_radial", snapshot))
+		_check(absf(ghost_actual - ghost_expected) < 0.0001, "GHOST icon keeps its actual relative bearing (serial %d)" % int(snapshot.get("serial", -1)))
+		_check(absf(absf(ghost_actual) - half_angle) > 0.05, "GHOST icon is not clamped to the radar cone boundary (serial %d)" % int(snapshot.get("serial", -1)))
+		ghost_markers_checked += 1
+	_check(ghost_markers_checked == 3, "all three GHOST marker bearings were checked")
 	var ghost_r2 := _snapshot_for_serial(radar, 2)
 	_check(int(ghost_r2.get("level", 0)) == 4 and bool(ghost_r2.get("is_cursor", false)), "fourth+cursor GHOST keeps last level 4 and cursor mark")
 	var ghost_r1 := _snapshot_for_serial(radar, 1)

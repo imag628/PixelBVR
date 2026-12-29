@@ -24,10 +24,8 @@ const SEEKER_ANGLE_EPSILON_RAD := 0.0001
 ## Deterministic active-radar lock quality: Δv is the absolute target-velocity
 ## component along the missile-to-target line of sight. Curve start (1km), power
 ## (3) and seeker geometric tolerance (1s) are global rules in GameConfig;
-## per-missile required_dv endpoints are the actual gate values at C=100/q=1/no
-## chaff, loaded by apply_config(). Capability, quality roll and chaff then
-## scale that gate.
-const LOCK_CAPABILITY_REFERENCE := 100.0
+## per-missile required_dv endpoints are the actual gate values at q=1/no chaff,
+## loaded by apply_config(). Quality roll and chaff then scale that gate.
 const TRAIL_TAIL_OFFSET_LOCAL := Vector2(0.0, 12.0)
 ## Fixed world-space missile art scale. This bakes the former screen-constant
 ## 0.6x visual at the reference camera zoom (3.306666667) into world space:
@@ -52,8 +50,8 @@ var seeker_search_half_angle_deg: float = 15.0
 var seeker_track_half_angle_deg: float = 45.0
 var seeker_range_km: float = 12.0
 var lock_req_min_dv_kmh: float = 20.0
-## configured actual gate endpoints at reference capability (C=100), q=1 and
-## no chaff. At C=100/q=1/chaff_factor=1 the effective gate equals these
+## configured actual gate endpoints at q=1 and no chaff.
+## At q=1/chaff_factor=1 the effective gate equals these
 ## configured values at 1km / seeker.range_km.
 var lock_req_max_dv_kmh: float = 300.0
 var lock_low_quality_grace_seconds: float = 3.0
@@ -67,8 +65,6 @@ var mode: int = Mode.INERTIAL_NO_SEARCH
 var speed_kmh: float = 0.0
 var age: float = 0.0
 var alive: bool = true
-## Missile model lock capability (higher is better; 100 is the baseline).
-var lock_capability: float = 100.0
 ## One uniform 0.8..1.2 roll made at launch and fixed for this missile's life.
 var quality_roll: float = 1.0
 
@@ -151,7 +147,6 @@ func apply_config(config: Dictionary) -> void:
 	seeker_search_half_angle_deg = clampf(float(seeker.get("search_half_angle_deg", seeker_search_half_angle_deg)), 0.1, 180.0)
 	seeker_track_half_angle_deg = clampf(float(seeker.get("track_half_angle_deg", seeker_track_half_angle_deg)), 0.1, 180.0)
 	var lock_quality: Dictionary = config.get("lock_quality", {})
-	lock_capability = maxf(float(lock_quality.get("capability", lock_capability)), 1.0)
 	quality_roll_min = maxf(float(lock_quality.get("quality_roll_min", quality_roll_min)), 0.001)
 	quality_roll_max = maxf(float(lock_quality.get("quality_roll_max", quality_roll_max)), quality_roll_min)
 	lock_req_min_dv_kmh = maxf(float(lock_quality.get("required_dv_min_kmh", lock_req_min_dv_kmh)), 0.0)
@@ -164,14 +159,13 @@ func apply_config(config: Dictionary) -> void:
 		_visual.texture = boost_texture
 
 
-func setup(player_node: Node2D, tracker_node: Node, target_node: Node2D, particle_field: Node = null, trail_rate: float = 25.0, capability: float = 100.0, chaff_field: Node = null) -> void:
+func setup(player_node: Node2D, tracker_node: Node, target_node: Node2D, particle_field: Node = null, trail_rate: float = 25.0, chaff_field: Node = null) -> void:
 	_player = player_node
 	_tracker = tracker_node
 	_target = target_node
 	_chaff_field = chaff_field
 	_particle_field = particle_field
 	_trail_rate = trail_rate
-	lock_capability = maxf(capability, 1.0)
 	quality_roll = randf_range(quality_roll_min, maxf(quality_roll_max, quality_roll_min))
 	global_position = _player.global_position
 	rotation = _player.global_rotation
@@ -472,14 +466,13 @@ func _move(delta: float) -> void:
 
 
 func get_lock_quality_metrics() -> Dictionary:
-	## DV/MARGIN are only defined while ACTIVE_TRACK has the target inside the
-	## missile's own radar envelope. Capability/quality are always available
-	## for debug readouts once the missile exists.
+## DV/MARGIN are only defined while ACTIVE_TRACK has the target inside the
+## missile's own radar envelope. Quality roll is always available
+## for debug readouts once the missile exists.
 	if not _quality_valid:
-		return {"valid": false, "capability": lock_capability, "quality": quality_roll, "chaff_factor": _current_chaff_factor}
+		return {"valid": false, "quality": quality_roll, "chaff_factor": _current_chaff_factor}
 	return {
 		"valid": true,
-		"capability": lock_capability,
 		"quality": quality_roll,
 		"chaff_factor": _current_chaff_factor,
 		"delta_v": _current_delta_v,
@@ -520,11 +513,11 @@ func _refresh_lock_quality() -> void:
 		var forward := Vector2.UP.rotated(rotation)
 		chaff_factor = clampf(float(_chaff_field.call("get_chaff_factor", global_position, seeker_range_km, forward, seeker_track_half_angle_deg)), 0.01, 1.0)
 	_current_chaff_factor = chaff_factor
-	# required_dv is now interpolated directly from the configured ACTUAL gate
-	# endpoints (reference C=100, q=1, no chaff). Capability/quality/chaff still
-	# modify that gate: higher effective capability lowers the requirement.
-	var effective_capability := maxf(lock_capability * quality_roll * chaff_factor, 1.0)
-	required_dv *= LOCK_CAPABILITY_REFERENCE / effective_capability
+	# required_dv is interpolated directly from the configured actual gate
+	# endpoints (q=1, no chaff). Only the per-missile quality roll and chaff
+	# factor still scale that gate (both <=1, so they only raise the requirement).
+	var effective_quality := maxf(quality_roll * chaff_factor, 0.01)
+	required_dv /= effective_quality
 	_current_delta_v = delta_v
 	_current_required_dv = required_dv
 	_current_margin = delta_v - required_dv

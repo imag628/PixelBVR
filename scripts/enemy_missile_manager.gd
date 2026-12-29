@@ -19,8 +19,6 @@ const DEBUG_MODE_NAMES := ["DATALINK", "STRAIGHT", "INS-SRCH", "ACTIVE", "NO LOC
 @export var particle_field_path: NodePath
 @export var chaff_field_path: NodePath
 @export var trail_rate: float = 25.0
-## Lock capability of the enemy missile model fired here (higher is better).
-@export var missile_lock_capability: float = 100.0
 ## The old key-5 test launcher is disabled in a formal AI match.
 @export var debug_hotkey_enabled: bool = false
 
@@ -33,7 +31,6 @@ var player_hit_count: int = 0
 var _last_missile: Node2D
 var _last_terminal_status: String = "NONE"
 var _has_last_launch: bool = false
-var _last_capability: float = 100.0
 var _last_quality: float = 1.0
 var _missile_id: String = "aim_120d"
 var _ai_launch_cooldown: float = 0.0
@@ -99,21 +96,18 @@ func _launch_missile(consume_ammo: bool) -> bool:
 	var config := GameConfig.get_missile(_missile_id)
 	missile.apply_config(config)
 	var visual: Dictionary = config.get("visual", {})
-	var lock_quality: Dictionary = config.get("lock_quality", {})
 	missile.setup(
 		_enemy,
 		_enemy,
 		_player,
 		_particle_field,
 		float(visual.get("trail_rate", trail_rate)),
-		float(lock_quality.get("capability", missile_lock_capability)),
 		_chaff_field
 	)
 	missile.connect("finished", Callable(self, "_on_missile_finished").bind(missile))
 	_missiles.append(missile)
 	_last_missile = missile
 	_has_last_launch = true
-	_last_capability = float(missile.get("lock_capability"))
 	_last_quality = float(missile.get("quality_roll"))
 	enemy_missile_fired.emit(missile)
 	missile_fired.emit(missile)
@@ -157,21 +151,18 @@ func get_debug_status() -> String:
 	return _last_terminal_status
 
 
-## Current lock-quality metrics for the last enemy missile. Capability and
-## quality are retained for the last launched missile even after it ends or
+## Current lock-quality metrics for the last enemy missile. Quality is
+## retained for the last launched missile even after it ends or
 ## when DV/MARGIN are unavailable ("valid": false).
 func get_debug_lock_metrics() -> Dictionary:
 	var metrics := {
 		"valid": false,
 		"has_launch": _has_last_launch,
-		"capability": _last_capability,
 		"quality": _last_quality,
 	}
 	if _last_missile != null and is_instance_valid(_last_missile) and bool(_last_missile.get("alive")):
 		var live: Dictionary = _last_missile.call("get_lock_quality_metrics")
-		metrics["capability"] = float(live.get("capability", _last_capability))
 		metrics["quality"] = float(live.get("quality", _last_quality))
-		_last_capability = metrics["capability"]
 		_last_quality = metrics["quality"]
 		if bool(live.get("valid", false)):
 			metrics["valid"] = true

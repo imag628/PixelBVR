@@ -1,6 +1,6 @@
 # 飞机 / 导弹数据配置设计（已实装）
 
-> 更新时间：2026-12-21  
+> 更新时间：2026-12-29
 > 状态：**已实装（2026-12-21）**。正式运行文件为 `config/aircraft.json` 与 `config/missiles.json`（严格 JSON，无注释）；加载器为 `scripts/game_config.gd`。本文件中的 JSONC 示例只用于中文审阅，数值与运行文件一致。
 
 ## 0. 配置原则
@@ -11,7 +11,7 @@
 - 飞机参数按机体区分，机炮参数属于机体，不另设“机炮型号”。
 - 所有机体判定始终是**质点**；不再有机体命中半径字段。命中依靠导弹 / 机炮近炸。
 - 示例中的 `//` 是给人看的中文注释（JSONC 预览）；实际 Godot JSON 文件需去掉注释或用独立说明字段。
-- 这里的 C=100 主动雷达导弹是当前唯一标准导弹；后续其他导弹沿用同一结构填不同值。
+- 这里的主动雷达导弹是当前唯一标准导弹；后续其他导弹沿用同一结构填不同值。
 
 ## 1. 全局定值（不进入 JSON）
 
@@ -34,7 +34,7 @@
 | 子弹生成点 | 均在飞机质点处生成；无枪口偏移参数 | 统一规则 |
 | 箔条云行为 | 寿命4秒、半径0→0.4km、单朵×0.95、叠加下限×0.75、只影响ACTIVE_TRACK、机头前±45°/12km等 | 全局/ChaffField规则，不进入机体 JSON |
 | 出生状态（油门/速度/加力/导弹数/机炮弹药） | 不进入飞机或导弹 JSON；由未来不同游戏模式/对局配置决定 | 设计决定 |
-| 锁定门限端点语义 | `required_dv_min_kmh/max_kmh` 直接是 C=100、q=1、无箔条时的实际门限上下限；不再有全局能力倍率 | 属于导弹 JSON；具体公式见3.2 |
+| 锁定门限端点语义 | `required_dv_min_kmh/max_kmh` 直接是 q=1、无箔条时的实际门限上下限；不再有 C 能力值或全局能力倍率 | 属于导弹 JSON；具体公式见3.2 |
 | 锁定曲线形状 | 起点 **1km**、幂次固定 **3**；终点直接采用该导弹的导引头最大搜索距离 `seeker.range_km` | 全局规则，JSON 不填起终点/幂次 |
 | 品控范围 / 低质量宽限 | 每型导弹各自在 `lock_quality` 中填写 | 属于导弹 JSON |
 | 发射规则 | 发射初速度继承载机、何时发射/是否盲射等均为全局规则 | 不属于导弹 JSON |
@@ -129,7 +129,7 @@
     {
       "id": "aim_120d",
       "display_name": "AIM-120D",
-      "description": "当前唯一在用的主动雷达空空导弹；C=100、有数据链与近炸引信",
+      "description": "老美常用的120D，不是区啊",
       "visual": {
         "boost_sprite": "res://assets/sprites/missile_boost.png",
         "glide_sprite": "res://assets/sprites/missile_glide.png",
@@ -155,7 +155,6 @@
         "track_half_angle_deg": 45.0
       },
       "lock_quality": {
-        "capability": 100.0,
         "quality_roll_min": 0.8,
         "quality_roll_max": 1.2,
         "required_dv_min_kmh": 20.0,
@@ -177,10 +176,9 @@
 - `propulsion.*`：6 秒动力段、加速度、二次阻力系数、速度自毁阈值；没有 lifetime/40 秒字段。
 - `agility.*`：前 4 秒 5G 僵直、之后 20G、60°/s 硬上限、转弯额外阻力系数。`lift_corner_speed_kmh`（当前674.3）是导弹升力达到正常20G的角点速度：低于它时可用过载为 `20G×(v/lift_corner_speed_kmh)²`，实际最大转弯率随速度下降；高于它后按20G结构过载与60°/s上限约束。导弹没有失速/深度失速与倒计时，速度≤500km/h时仍直接自毁。该模型下的实例转弯率：500km/h约11.0G/44.5°/s、600km/h约15.8G/53.4°/s、674.3km/h 20G/60°/s、1000km/h约40.5°/s、1500km/h约27.0°/s；前4秒5G僵直期仍取 min(5G, 升力限制)。
 - `seeker.range_km`：主动雷达距离 **12km**，同时也是锁定质量距离曲线的终点；搜索半角 15°、已捕获/数据链交接半角 45°。
-- `lock_quality.capability`：型号能力，基准 C=100（越高，实际门限越低）；不再乘任何全局能力倍率。
 - `lock_quality.quality_roll_min/max`：**每型导弹各自填**，发射时在该区间内随机品控 q；当前 0.8–1.2。
-- `lock_quality.required_dv_min_kmh`：距离曲线起点（全局固定 **1km**）的**直接实际门限下限**，当前 20km/h；基准条件 C=100、q=1、无箔条时实际门限就是该值，每型导弹可不同。
-- `lock_quality.required_dv_max_kmh`：距离曲线终点（**即该导弹的 `seeker.range_km`**，当前 12km）的**直接实际门限上限**，当前 300km/h；基准条件 C=100、q=1、无箔条时实际门限就是 300，每型导弹可不同。
+- `lock_quality.required_dv_min_kmh`：距离曲线起点（全局固定 **1km**）的**直接实际门限下限**，当前 20km/h；基准条件 q=1、无箔条时实际门限就是该值，每型导弹可不同。
+- `lock_quality.required_dv_max_kmh`：距离曲线终点（**即该导弹的 `seeker.range_km`**，当前 12km）的**直接实际门限上限**，当前 300km/h；基准条件 q=1、无箔条时实际门限就是 300，每型导弹可不同。
 - `lock_quality.low_quality_grace_seconds`：**每型导弹各自填**，低于门限连续保持多少秒才永久脱锁；当前 3 秒。
 - `warhead.fuse_radius_km`：导弹近炸范围属于导弹 JSON，当前 0.2km；`proximity_fuse_enabled` 可按型号开关。
 - **已从导弹 JSON 移除的全局/固定项**：
@@ -189,14 +187,15 @@
   - `required_dv_start_km`：起点全局固定 1km。
   - `required_dv_end_km`：终点直接取 `seeker.range_km`，不单独填。
   - `required_dv_curve_power`：幂次固定为 3。
+  - `lock_quality.capability`：旧的型号锁定能力值 C 已完全移除；不再有 capability 字段或 100 参考值缩放，只保留每发品控 q 与箔条因子。
   - 发射冷却 1.0 秒、箔条释放冷却 0.5 秒、发射初速度继承载机、何时发射/是否盲射等：全部是全局规则，不进入导弹 JSON。
   - 40 秒自毁已删除：没有 lifetime 字段，只有 `self_destruct_speed_kmh`。
 
 ### 3.2 锁质量曲线的全局/JSON 分工
 
 - 全局固定：起点距离 1km、幂次 3；终点 = `seeker.range_km`；出界几何容忍 1 秒。**没有全局能力倍率**（原1.21已移除，其效果已并入直接实际门限端点）。
-- 导弹 JSON：`capability`、`quality_roll_min/max`、`required_dv_min_kmh`、`required_dv_max_kmh`、`low_quality_grace_seconds`。
-- 计算：`x=clamp((d−1)/(seeker.range_km−1),0,1)`；`curve=C=100/q=1/无箔条基准实际门限=required_dv_min_kmh+(required_dv_max_kmh−required_dv_min_kmh)×x³`；实际门限=`curve×100/(C×q×chaff_factor)`。C=100、q=1、无箔条时实际门限直接等于配置插值（1km=20、12km=300）；q=0.8/1.0/1.2 在12km分别使上限变为 375/300/250km/h。
+- 导弹 JSON：`quality_roll_min/max`、`required_dv_min_kmh`、`required_dv_max_kmh`、`low_quality_grace_seconds`。
+- 计算：`x=clamp((d−1)/(seeker.range_km−1),0,1)`；`curve=q=1/无箔条基准实际门限=required_dv_min_kmh+(required_dv_max_kmh−required_dv_min_kmh)×x³`；实际门限=`curve/(q×chaff_factor)`。q=1、无箔条时实际门限直接等于配置插值（1km=20、12km=300）；q=0.8/1.0/1.2 在12km分别使上限变为 375/300/250km/h。
 
 ## 4. 实装说明（2026-12-21）
 
@@ -209,8 +208,8 @@
   - `EnemyFighter` 同样按 `aircraft_id` 加载 `defense` 耐久与 `radar` 距离/半角（固定模拟敌机仍不加载飞行动力学）。
 - `ChaffField` 按玩家/敌机各自的 `countermeasures.chaff_charges` 初始化剩余量/上限，并读取 `chaff_replenish_seconds` 初始化每架飞机的补充间隔；释放冷却统一为 `GameConfig.CHAFF_RELEASE_COOLDOWN_SECONDS=0.5`。自动补充计时在每次物理帧推进：每个间隔到点尝试+1，满仓时也走表但数量不溢出；释放动作不重置补充计时（固定节拍，不因刚释放而重新等6秒）；暂停时冻结，飞机死亡后停止，RESTART重新从满仓和0计时开始。填0时计时器不运行、剩余量只减不增。
 - 导弹配置应用：
-- `MissileManager` 与 `EnemyMissileManager` 按对应飞机的 `loadout.missile_id` 取唯一所配导弹配置，发射前调用 `Missile.apply_config()` 并传入配置中的 `trail_rate` / `capability`；`Missile.setup()` 使用配置后的品控上下限、自毁速度等实例值。
-  - `Missile.apply_config()` 加载 `visual`、`propulsion`、`agility`、`seeker`、`lock_quality`、`warhead` 全部 JSON 字段。锁定质量曲线起点 1km、幂次 3 是 `GameConfig` 常量；曲线终点直接取该导弹的 `seeker.range_km`；1 秒几何出界容忍是全局 `GameConfig.SEEKER_GEOMETRIC_TOLERANCE_SECONDS`；能力倍率 `1.21` 为全局常量。
+- `MissileManager` 与 `EnemyMissileManager` 按对应飞机的 `loadout.missile_id` 取唯一所配导弹配置，发射前调用 `Missile.apply_config()` 并传入配置中的 `trail_rate`；`Missile.setup()` 使用配置后的品控上下限、自毁速度等实例值。
+  - `Missile.apply_config()` 加载 `visual`、`propulsion`、`agility`、`seeker`、`lock_quality`、`warhead` 全部 JSON 字段。锁定质量曲线起点 1km、幂次 3 是 `GameConfig` 常量；曲线终点直接取该导弹的 `seeker.range_km`；1 秒几何出界容忍是全局 `GameConfig.SEEKER_GEOMETRIC_TOLERANCE_SECONDS`；不再有 C 能力值或全局能力倍率，只有品控 q 与箔条因子缩放门限。
   - 保留了现有 6 秒动力段、4 秒 5G 僵直、20G/60°/s、12km 导引头、无 40 秒寿命上限、速度 500km/h 自毁（阈值在导弹 JSON）、近炸半径在导弹 JSON（当前0.2km）。
 - 与旧版相比的可见行为差异只有：①油门变化率由 50%/s 改为全局 100%/s；②子弹生成点从机头前 8 像素改为飞机质点；③机炮命中判定明确为全局近炸半径 0.12km（与旧 12px 半径等效）；④机炮温度改由 `burst_duration_seconds`/`full_cool_seconds` 两个时长定义（当前换算回旧行为等价 2s/3s）；其余现行数值、雷达角度/距离、导弹与箔条规则均保持不变。
 

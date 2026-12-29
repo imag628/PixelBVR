@@ -33,6 +33,9 @@ const FIRE_RADIUS := 150.0
 const TOUCH_TARGET_DEADZONE_PX := 24.0
 const THROTTLE_SIZE := Vector2(220.0, 164.0)
 const FUNCTION_SIZE := Vector2(256.0, 112.0)
+const RADAR_BUTTON_SIZE := Vector2(132.0, 132.0)
+const RADAR_BUTTON_GAP := 16.0
+const RADAR_BUTTON_FIRE_GAP := 30.0
 const PAUSE_SIZE := Vector2(216.0, 116.0)
 const LAYOUT_LEFT_MARGIN := 40.0
 const LAYOUT_BOTTOM_MARGIN := 64.0
@@ -78,6 +81,7 @@ var _chaff_field: Node
 var _weapon_selection: Node
 var _cannon_manager: Node
 var _pause_menu: Control
+var _radar_system: Node
 ## touch index -> button id (only button touches; steering touch is separate)
 var _touches: Dictionary = {}
 var _steer_touch_index: int = -1
@@ -121,6 +125,8 @@ func _ready() -> void:
 	_cannon_manager = root.get_node_or_null("BattleView/BattleViewport/World/CannonManager")
 	_pause_menu = root.get_node_or_null("PauseMenu") as Control
 	for button_id in BUTTON_IDS:
+		_button_fades[button_id] = 1.0
+	for button_id in ["radar_cycle", "radar_lock"]:
 		_button_fades[button_id] = 1.0
 	if local_touch_state:
 		_reset_local_touch_state()
@@ -200,7 +206,7 @@ func _notification(what: int) -> void:
 
 
 func _animate_button_fades(delta: float) -> void:
-	for button_id in BUTTON_IDS:
+	for button_id in _button_fades.keys():
 		var target := PRESSED_FADE_TARGET if _is_button_held(button_id) else 1.0
 		var current := float(_button_fades.get(button_id, 1.0))
 		_button_fades[button_id] = move_toward(current, target, PRESSED_FADE_SPEED * delta)
@@ -222,7 +228,7 @@ func _release_all() -> void:
 	_steer_touch_index = -1
 	_steer_pointer = {}
 	_pointers.clear()
-	for button_id in BUTTON_IDS:
+	for button_id in _button_fades.keys():
 		_button_fades[button_id] = 1.0
 	if local_touch_state:
 		_reset_local_touch_state()
@@ -281,6 +287,17 @@ func _button_rects() -> Dictionary:
 	}
 	if show_pause_button:
 		rects["pause"] = Rect2(rect.end.x - PAUSE_RIGHT_MARGIN - pause_size.x, rect.position.y + PAUSE_TOP_MARGIN, pause_size.x, pause_size.y)
+	if _radar_buttons_enabled():
+		# Debug RADAR TEST on Android/Android preview only: two near-square
+		# touch buttons stacked vertically to the LEFT of the fire button.
+		var radar_size := RADAR_BUTTON_SIZE * scale
+		var radar_gap := RADAR_BUTTON_GAP * scale
+		var fire_center := _fire_center()
+		var stack_height := radar_size.y * 2.0 + radar_gap
+		var radar_x := fire_center.x - _fire_radius() - RADAR_BUTTON_FIRE_GAP * scale - radar_size.x
+		var radar_y := fire_center.y - stack_height * 0.5
+		rects["radar_cycle"] = Rect2(radar_x, radar_y, radar_size.x, radar_size.y)
+		rects["radar_lock"] = Rect2(radar_x, radar_y + radar_size.y + radar_gap, radar_size.x, radar_size.y)
 	# Extra CHAFF directly above FIRE (shared by PC and Android).
 	var fire := _fire_center()
 	rects["chaff_right"] = Rect2(
@@ -296,10 +313,22 @@ func _button_at(canvas_position: Vector2) -> String:
 	var rects := _button_rects()
 	if canvas_position.distance_to(_fire_center()) <= _fire_radius():
 		return "fire"
-	for button_id in ["pause", "chaff_right", "chaff", "switch_weapon", "reload", "throttle_up", "throttle_down"]:
+	for button_id in ["pause", "chaff_right", "chaff", "switch_weapon", "reload", "radar_cycle", "radar_lock", "throttle_up", "throttle_down"]:
 		if rects.has(button_id) and (rects[button_id] as Rect2).has_point(canvas_position):
 			return button_id
 	return ""
+
+
+func _radar_buttons_enabled() -> bool:
+	# Shown whenever Touch Mode is on (PC or Android) in RADAR TEST; Touch
+	# Controls itself handles the touch_mode on/off visibility.
+	if not bool(GameConfig.radar_test_mode):
+		return false
+	if _radar_system == null or not is_instance_valid(_radar_system):
+		var root := get_parent()
+		if root != null:
+			_radar_system = root.get_node_or_null("BattleView/BattleViewport/World/RadarSystem")
+	return _radar_system != null and is_instance_valid(_radar_system)
 
 
 ## Used by MatchController's desktop mouse fallback: a click on a control must
@@ -489,6 +518,12 @@ func _press_button(touch_index: int, button_id: String) -> void:
 		"reload":
 			if _cannon_manager != null and _cannon_manager.has_method("request_manual_reload"):
 				_cannon_manager.call("request_manual_reload")
+		"radar_cycle":
+			if _radar_buttons_enabled() and _radar_system.has_method("cycle_cursor"):
+				_radar_system.call("cycle_cursor")
+		"radar_lock":
+			if _radar_buttons_enabled() and _radar_system.has_method("toggle_lock"):
+				_radar_system.call("toggle_lock")
 		"pause":
 			if external_pause_mode:
 				pause_requested.emit()
@@ -554,12 +589,20 @@ func _draw() -> void:
 		var rect: Rect2 = rects[button_id]
 		var fade := _button_fade(button_id)
 		draw_style_box(_button_style(_is_button_held(button_id), fade, 34), rect)
+	for button_id in ["radar_cycle", "radar_lock"]:
+		if not rects.has(button_id):
+			continue
+		var radar_rect: Rect2 = rects[button_id]
+		draw_style_box(_button_style(_is_button_held(button_id), _button_fade(button_id), 34), radar_rect)
+	if rects.has("radar_cycle"):
+		_draw_centered_fitted_text("CYCLE", rects["radar_cycle"], 6.0 * scale, 4.0 * scale, _with_alpha(WHITE, _button_fade("radar_cycle")))
+		_draw_centered_fitted_text("LOCK", rects["radar_lock"], 6.0 * scale, 4.0 * scale, _with_alpha(WHITE, _button_fade("radar_lock")))
 	if rects.has("chaff_right"):
 		draw_style_box(_button_style(_is_button_held("chaff_right"), _button_fade("chaff_right"), 34), rects["chaff_right"])
 	_draw_throttle_arrow(rects["throttle_up"], true, _button_fade("throttle_up"))
 	_draw_throttle_arrow(rects["throttle_down"], false, _button_fade("throttle_down"))
 	_draw_centered_text("CHAFF", rects["chaff"], 6.0 * scale, _with_alpha(WHITE, _button_fade("chaff")))
-	_draw_centered_text("SWITCH", rects["switch_weapon"], 6.0 * scale, _with_alpha(WHITE, _button_fade("switch_weapon")))
+	_draw_centered_text("WEAPON", rects["switch_weapon"], 6.0 * scale, _with_alpha(WHITE, _button_fade("switch_weapon")))
 	_draw_centered_text("RELOAD", rects["reload"], 6.0 * scale, _with_alpha(WHITE, _button_fade("reload")))
 	if rects.has("chaff_right"):
 		_draw_centered_text("CHAFF", rects["chaff_right"], 6.0 * scale, _with_alpha(WHITE, _button_fade("chaff_right")))
@@ -627,3 +670,12 @@ func _draw_centered_text(text: String, rect: Rect2, pixel_scale: float, color: C
 	var height := UiFont.pixel_height(pixel_scale)
 	var origin := rect.position + Vector2((rect.size.x - width) * 0.5, (rect.size.y - height) * 0.5)
 	UiFont.draw_top_left(self, text, origin, pixel_scale, color)
+
+
+func _draw_centered_fitted_text(text: String, rect: Rect2, desired_scale: float, min_scale: float, color: Color) -> void:
+	# Shrink the text (not the button) until it fits inside a narrow square.
+	var pixel_scale := desired_scale
+	var max_width := maxf(rect.size.x - 20.0 * _layout_scale(), 1.0)
+	while pixel_scale > min_scale and _text_width(text, pixel_scale) > max_width:
+		pixel_scale -= 0.25
+	_draw_centered_text(text, rect, pixel_scale, color)

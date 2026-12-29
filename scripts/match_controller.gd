@@ -257,6 +257,10 @@ func _setup_radar_test_runtime() -> void:
 	if old_rwr != null:
 		old_rwr.visible = false
 		old_rwr.set_process(false)
+	var old_enemy_missile_readout := get_node_or_null("EnemyMissileReadout") as CanvasItem
+	if old_enemy_missile_readout != null:
+		old_enemy_missile_readout.visible = false
+		old_enemy_missile_readout.set_process(false)
 	var minimap := get_node_or_null("Minimap")
 	if minimap != null and minimap.has_method("set_graded_radar"):
 		minimap.call("set_graded_radar", _new_radar_system)
@@ -273,6 +277,9 @@ func _setup_radar_test_runtime() -> void:
 	readout.set("player_path", NodePath("../BattleView/BattleViewport/World/PlayerFighter"))
 	readout.set("radar_system_path", NodePath("../BattleView/BattleViewport/World/RadarSystem"))
 	add_child(readout)
+	if _touch_controls != null:
+		# Keep the readout below TouchControls / PauseMenu / DeathMenu overlays.
+		move_child(readout, _touch_controls.get_index())
 
 
 func _is_ai_vs_ai_mode() -> bool:
