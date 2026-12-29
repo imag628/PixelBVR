@@ -39,7 +39,6 @@ const AIRCRAFT_META := {
 	"cannon.bullet_lifetime_seconds": {"kind": "float", "min": 0.01, "max": 60.0, "desc": "机炮子弹存活时间（秒）"},
 	"radar.search_range_km": {"kind": "float", "min": 0.1, "max": 1000.0, "desc": "雷达搜索距离（km）"},
 	"radar.search_half_angle_deg": {"kind": "float", "min": 1.0, "max": 180.0, "desc": "雷达搜索半角（°）"},
-	"rwr.enemy_tracking_warning_half_angle_deg": {"kind": "float", "min": 0.0, "max": 180.0, "desc": "敌跟踪告警响应半角（°）"},
 	"countermeasures.chaff_charges": {"kind": "int", "min": 0.0, "max": 1000.0, "desc": "箔条初始数量"},
 	"countermeasures.chaff_replenish_seconds": {"kind": "float", "min": 0.0, "max": 600.0, "desc": "箔条补充间隔（秒，0 关闭）"},
 }

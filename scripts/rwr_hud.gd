@@ -4,8 +4,9 @@ extends Node2D
 ##
 ## White airborne-radar warning: a breathing dot annular sector around the live
 ## aircraft world position, at the actual world bearing of the enemy (not
-## nose-relative), only while the enemy radar holds a lock AND that bearing is
-## inside the aircraft's configured warning-response half-angle.
+## nose-relative), while the enemy radar holds a lock. The old aircraft
+## warning-response half-angle filter was removed on 2026-12-29, so the white
+## warning is now all-aspect.
 ## Bright-red incoming active-radar missile warning: a bright-red wedge of equally spaced
 ## short segments perpendicular to the warning's radial diameter, overlapping
 ## the white annulus. White dots are drawn after red so white stays on top.
@@ -42,8 +43,6 @@ const MISSILE_WARNING_HALF_ANGLE_DEG := 1.25
 @export var missile_warning_outer_radius_world: float = 248.0 / REFERENCE_CAMERA_ZOOM
 @export var missile_warning_line_width_world: float = 2.0 / REFERENCE_CAMERA_ZOOM
 @export var missile_warning_line_spacing_world: float = 5.0 / REFERENCE_CAMERA_ZOOM
-
-const HEMISPHERE_EPSILON := 0.0001
 
 var _player: Node2D
 var _enemy: Node2D
@@ -122,12 +121,7 @@ func _should_show_warning() -> bool:
 	if not bool(_enemy.get("radar_locked")):
 		return false
 	var to_enemy := _enemy.global_position - _player.global_position
-	if to_enemy.is_zero_approx():
-		return false
-	var forward := Vector2.UP.rotated(_player.global_rotation)
-	var half_angle_deg := clampf(float(_player.get("enemy_tracking_warning_half_angle_deg")), 0.0, 180.0)
-	var min_dot := cos(deg_to_rad(half_angle_deg))
-	return forward.dot(to_enemy.normalized()) >= min_dot - HEMISPHERE_EPSILON
+	return not to_enemy.is_zero_approx()
 
 
 func get_breath_alpha() -> float:

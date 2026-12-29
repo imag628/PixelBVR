@@ -1,5 +1,7 @@
 extends Node
 
+const RADAR_SYSTEM_SCRIPT := preload("res://scripts/radar_system.gd")
+
 ## Scripted enemy AI implementing design sections 8–12.
 ## It only produces control intentions for EnemyFighter's shared FlightController,
 ## fire requests for EnemyMissileManager/EnemyCannonManager, and ChaffField
@@ -23,6 +25,8 @@ const GUN_FIRE_RANGE_KM := 2.5
 const GUN_HEAT_STOP := 0.85
 const GUN_HEAT_RESUME := 0.50
 const THREE_NINE_ALIGN_DEG := 5.0
+## Multi-target side-fly takes at most this many nearest tracked targets.
+const SIDE_FLY_TARGET_LIMIT := 4
 ## Safety starts turning back before entering the 4 km boundary penalty band
 ## because a 180° turn can take longer than the 5 s countdown at high speed.
 const BOUNDARY_LOOKAHEAD_SECONDS := 14.0
@@ -38,6 +42,11 @@ var _chaff: Node
 var _chaff_owner: String = "ai"
 var _chaff_deploy_method: String = "try_deploy_ai"
 var _enemy_radar: Node
+## AI-owned multi-target radar (levels 1/2/4; no player cursor/input).
+var _new_radar: Node
+## True only in the experimental Debug -> NEW CLASSIC 1V1 mode. False keeps the
+## original single-target FlightController radar + old AI behavior.
+var _use_new_ai: bool = false
 
 var _difficulty: int = 1
 var _rng := RandomNumberGenerator.new()
@@ -46,7 +55,7 @@ var _aircraft_id: String = "f35a_current"
 var _missile_id: String = "aim_120d"
 var _aircraft_cfg: Dictionary = {}
 var _missile_cfg: Dictionary = {}
-var _gun_muzzle_speed_kmh: float = 3600.0
+var _gun_muzzle_speed_kmh: float = 3000.0
 
 # Preferred range: a = seeker range, b = distance at speed 1000 from empty top.
 var pref_a_km: float = 12.0
@@ -70,6 +79,15 @@ var _defense_pending_remaining: float = 0.0
 var _last_info_signature: String = ""
 var _safety_was_active: bool = false
 var _gunfight_started: bool = false
+## Multi-enemy gunfight (experimental AI): one missile quota per enemy per
+## visual engagement, selected gun target = smallest lead-angle enemy <= 3 km.
+var _gunfight_target: Node2D
+var _gunfight_visual_ids: Dictionary = {}
+var _gunfight_missile_used: Dictionary = {}
+var _gun_target_id: int = 0
+var _idle_side_fly_active: bool = false
+var _idle_reselect_timer: float = 0.0
+var _side_plan_ids: Array = []
 
 # Sensors / memory.
 var _visual_active: bool = false
@@ -78,6 +96,10 @@ var _visual_player_vel: Vector2 = Vector2.ZERO
 var _was_own_lock: bool = false
 var _own_lock: bool = false
 var _own_lock_estimate: Dictionary = {}
+## Once the AI has actually locked a target in this engagement it stays in
+## MISSILE_ATTACK while re-acquiring after a temporary radar unlock; only the
+## pre-first-lock search uses SEARCH.
+var _engaged_once: bool = false
 var _ghost_active: bool = false
 var _ghost_age: float = 0.0
 var _ghost_position: Vector2 = Vector2.ZERO
@@ -92,7 +114,9 @@ var _red_warnings: Dictionary = {} # id -> {missile, onset, escape_preferred}
 var _harmless_warning_ids: Dictionary = {}
 
 # Own missiles & own approach binary trend.
-var _missile_states: Dictionary = {} # id -> {effective, last_distance}
+var _missile_states: Dictionary = {} # id -> {effective, last_distance, target_id}
+var _known_target_positions: Dictionary = {} # target instance id -> latest position (active or ghost)
+var _target_model_memory: Dictionary = {} # target instance id -> aircraft_id (remembered once level >= 2)
 var _eval_timer: float = 0.0
 var _own_last_distance_km: float = -1.0
 var _own_approach: bool = false
@@ -153,6 +177,30 @@ func setup(enemy_node: Node2D, player_node: Node2D, side_options: Dictionary = {
 		_chaff_owner = str(side_options.get("chaff_owner", "ai"))
 		_chaff_deploy_method = str(side_options.get("chaff_deploy_method", "try_deploy_ai"))
 	_enemy_radar = enemy.get_node_or_null("Radar")
+	_use_new_ai = bool(GameConfig.new_mechanics_classic_mode)
+	_new_radar = null
+	if _use_new_ai:
+		_new_radar = _world.get_node_or_null("AIRadarSystem_" + str(enemy.name))
+		if _new_radar == null:
+			_new_radar = RADAR_SYSTEM_SCRIPT.new()
+			_new_radar.name = "AIRadarSystem_" + str(enemy.name)
+			_new_radar.set("player_path", NodePath("../" + str(enemy.name)))
+			_new_radar.set("accept_input", false)
+			# EnemyFighter._ready() creates the AI while the World is still setting
+			# up its children; defer the radar node insertion.
+			_world.add_child.call_deferred(_new_radar)
+		var ai_targets: Array = []
+		for child in _world.get_children():
+			var aircraft := child as Node2D
+			if aircraft == null or aircraft == enemy or not is_instance_valid(aircraft):
+				continue
+			if aircraft.has_method("take_hit") and aircraft.has_method("get_velocity_vector_kmh"):
+				ai_targets.append(aircraft)
+		if not ai_targets.has(player):
+			ai_targets.append(player)
+		_new_radar.call("set_targets", ai_targets)
+	if _enemy_missiles != null and _enemy_missiles.has_method("use_new_radar"):
+		_enemy_missiles.call("use_new_radar", _new_radar)
 	_difficulty = clampi(int(enemy.get("ai_difficulty_index")), 0, 3)
 	var seed_value := int(enemy.get("ai_seed"))
 	_rng = RandomNumberGenerator.new()
@@ -172,7 +220,7 @@ func setup(enemy_node: Node2D, player_node: Node2D, side_options: Dictionary = {
 	pref_low_km = float(range_info["low"])
 	pref_high_km = float(range_info["high"])
 	var gun: Dictionary = _aircraft_cfg.get("cannon", {})
-	_gun_muzzle_speed_kmh = float(gun.get("muzzle_speed_kmh", 3600.0))
+	_gun_muzzle_speed_kmh = float(gun.get("muzzle_speed_kmh", 3000.0))
 	# Opening cheat hint tells the AI the player's current position.
 	_last_known_position = player.global_position
 	_has_last_known = true
@@ -180,6 +228,16 @@ func setup(enemy_node: Node2D, player_node: Node2D, side_options: Dictionary = {
 	_last_visual_position = player.global_position
 	_last_visual_direction = (player.global_position - enemy.global_position).normalized()
 	_gun_heat_allowed = true
+	_engaged_once = false
+	_known_target_positions.clear()
+	_target_model_memory.clear()
+	_gunfight_target = null
+	_gunfight_visual_ids.clear()
+	_gunfight_missile_used.clear()
+	_gun_target_id = 0
+	_idle_side_fly_active = false
+	_idle_reselect_timer = 0.0
+	_side_plan_ids.clear()
 	# Initial state is entered without a reaction delay.
 	state = BigState.SEARCH
 	_pending_state = -1
@@ -206,9 +264,17 @@ func get_difficulty_name() -> String:
 
 
 func tick(delta: float) -> void:
-	if enemy == null or player == null or not is_instance_valid(enemy) or not is_instance_valid(player):
+	if enemy == null or not is_instance_valid(enemy):
 		return
-	if not bool(enemy.get("alive")) or not bool(player.get("alive")):
+	if not bool(enemy.get("alive")):
+		_request_cannon(false)
+		return
+	if _use_new_ai:
+		_ensure_alive_focus()
+		if player == null or not is_instance_valid(player) or not bool(player.get("alive")):
+			_request_cannon(false)
+			return
+	elif player == null or not is_instance_valid(player) or not bool(player.get("alive")):
 		_request_cannon(false)
 		return
 	if delta <= 0.0:
@@ -270,7 +336,7 @@ func _info_signature() -> String:
 	var harmless: Array = _harmless_warning_ids.keys()
 	harmless.sort()
 	return "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [
-		bool(enemy.get("radar_locked")), _ghost_active, _visual_active, _white_warning,
+		_own_lock, _ghost_active, _visual_active, _white_warning,
 		str(ids), _player_aircraft_known, _gunfight_started,
 		bool(enemy.get("deep_stalled")), bool(enemy.get("in_boundary_zone")), str(harmless)
 	]
@@ -280,7 +346,152 @@ func _info_signature() -> String:
 # Sensors, target memory, warnings and cheat hints
 # ---------------------------------------------------------------------------
 
+func _ensure_alive_focus() -> void:
+	if player != null and is_instance_valid(player) and bool(player.get("alive")):
+		return
+	if _world == null:
+		return
+	var best: Node2D = null
+	var best_distance := INF
+	for child in _world.get_children():
+		var candidate := child as Node2D
+		if candidate == null or candidate == enemy or not is_instance_valid(candidate):
+			continue
+		if not candidate.has_method("take_hit") or not candidate.has_method("get_velocity_vector_kmh"):
+			continue
+		if not bool(candidate.get("alive")):
+			continue
+		var d := enemy.global_position.distance_to(candidate.global_position)
+		if d < best_distance:
+			best_distance = d
+			best = candidate
+	if best == null:
+		return
+	player = best
+	var best_id := int(player.get_instance_id())
+	_own_lock = false
+	_own_lock_estimate.clear()
+	_ghost_active = false
+	_ghost_age = 0.0
+	_visual_active = false
+	_gunfight_started = false
+	_gun_engage_initialized = false
+	_gun_bite = false
+	_engaged_once = false
+	_gun_target_id = 0
+	_own_approach = false
+	_own_last_distance_km = -1.0
+	_hint_timer = 0.0
+	_known_target_positions[best_id] = player.global_position
+	_last_lock_position = player.global_position
+	_last_known_position = player.global_position
+	_has_last_known = true
+	_last_known_kind = "position"
+	_last_visual_position = player.global_position
+	_player_aircraft_known = _target_model_memory.has(best_id)
+	if _player_aircraft_known:
+		_identify_player()
+
+
+func _update_gunfight_targets() -> void:
+	if _world == null:
+		return
+	var own_vel: Vector2 = enemy.call("get_velocity_vector_kmh") if enemy.has_method("get_velocity_vector_kmh") else Vector2.ZERO
+	var forward := Vector2.UP.rotated(enemy.global_rotation)
+	var best: Node2D = null
+	var best_angle := INF
+	var now_ids: Dictionary = {}
+	for child in _world.get_children():
+		var candidate := child as Node2D
+		if candidate == null or candidate == enemy or not is_instance_valid(candidate):
+			continue
+		if not candidate.has_method("take_hit") or not candidate.has_method("get_velocity_vector_kmh"):
+			continue
+		if not bool(candidate.get("alive")):
+			continue
+		var distance_km := enemy.global_position.distance_to(candidate.global_position) / GameUnits.PIXELS_PER_KM
+		if distance_km > GUNFIGHT_RANGE_KM + 0.0001:
+			continue
+		var candidate_id := int(candidate.get_instance_id())
+		now_ids[candidate_id] = true
+		if not _gunfight_visual_ids.has(candidate_id):
+			# Re-entering visual range grants a fresh one-missile gunfight quota.
+			_gunfight_missile_used.erase(candidate_id)
+		var candidate_vel: Vector2 = candidate.call("get_velocity_vector_kmh")
+		var lead := AIMath.intercept(enemy.global_position, own_vel, candidate.global_position, candidate_vel, _gun_muzzle_speed_kmh, 20.0)
+		var direction: Vector2 = lead["direction"] if bool(lead["valid"]) else candidate.global_position - enemy.global_position
+		if direction.length_squared() <= 0.000001:
+			continue
+		var angle := absf(wrapf(direction.angle() - forward.angle(), -PI, PI))
+		if angle < best_angle - 0.0001:
+			best_angle = angle
+			best = candidate
+	_gunfight_visual_ids = now_ids
+	_gunfight_target = best
+	if best != null:
+		var best_id := int(best.get_instance_id())
+		if best_id != _gun_target_id:
+			# Switching gun target starts its aiming error fresh.
+			_gun_target_id = best_id
+			_gun_engage_initialized = false
+			_gun_error_shrink = 1.0
+			_gun_bite_continuous = false
+		player = best
+	else:
+		_gun_target_id = 0
+
+
+func _nearest_known_contact() -> Dictionary:
+	var best_id := 0
+	var best_position := Vector2.ZERO
+	var best_distance := INF
+	for raw_id in _known_target_positions.keys():
+		var position_value: Variant = _known_target_positions[raw_id]
+		if typeof(position_value) != TYPE_VECTOR2:
+			continue
+		var d_km := enemy.global_position.distance_to(position_value as Vector2) / GameUnits.PIXELS_PER_KM
+		if d_km < best_distance:
+			best_distance = d_km
+			best_position = position_value as Vector2
+			best_id = int(raw_id)
+	if best_id == 0:
+		return {}
+	return {
+		"id": best_id,
+		"position": best_position,
+		"distance_km": best_distance,
+		"aircraft_id": str(_target_model_memory.get(best_id, "")),
+	}
+
+
+func _build_new_warning_info(missile: Node2D) -> Dictionary:
+	var info := {
+		"missile": missile,
+		"onset": _time,
+		"escape_preferred": false,
+		"escape_distance_km": 0.0,
+		"safe_escape_seconds": 0.0,
+	}
+	var source := _nearest_known_contact()
+	if source.is_empty():
+		return info
+	var model := str(source.get("aircraft_id", ""))
+	if model.is_empty():
+		# Unknown source/model: stay conservative (three-nine).
+		return info
+	var source_missile_id := GameConfig.get_missile_id_for_aircraft(model)
+	var ref := AIMath.get_escape_reference(model, source_missile_id, _aircraft_id, float(DELAY_MAX[_difficulty]))
+	var escape_distance := float(ref.get("D_escape_km", 0.0))
+	info["escape_distance_km"] = escape_distance
+	info["safe_escape_seconds"] = float(ref.get("T_safe_seconds", 0.0))
+	if escape_distance > 0.0:
+		info["escape_preferred"] = float(source.get("distance_km", 0.0)) > AIMath.ESCAPE_SELECTION_RATIO * escape_distance
+	return info
+
+
 func _update_sensors(delta: float) -> void:
+	if _use_new_ai:
+		_update_gunfight_targets()
 	var enemy_alive := bool(enemy.get("alive"))
 	var player_alive := bool(player.get("alive"))
 	if not enemy_alive or not player_alive:
@@ -300,38 +511,36 @@ func _update_sensors(delta: float) -> void:
 			_last_visual_direction = to_player.normalized()
 	var was_visual := _was_visual_last_tick
 	_was_visual_last_tick = _visual_active
-	# Own radar lock + GHOST memory.
-	_was_own_lock = _own_lock
-	_own_lock = bool(enemy.get("radar_locked"))
-	_own_lock_estimate = {}
-	if _own_lock and enemy.has_method("get_lock_estimate"):
-		_own_lock_estimate = enemy.call("get_lock_estimate")
-	if _own_lock:
-		var locked_pos: Vector2 = _own_lock_estimate.get("position", player.global_position)
-		_last_lock_position = locked_pos
-		_ghost_active = false
-		_ghost_age = 0.0
-	elif _was_own_lock:
-		_ghost_active = true
-		_ghost_age = 0.0
-		_ghost_position = _last_lock_position
-	if not _own_lock and _ghost_active:
-		_ghost_age += delta
-		if _ghost_age >= GameConfig.RADAR_GHOST_FADE_SECONDS:
+	if _use_new_ai:
+		# Experimental new mechanics: radar levels 1/2/4 and AI-owned radar.
+		_refresh_new_radar_sensor(delta)
+		# White RWR warning: any other aircraft's radar currently has this AI
+		# locked as its fourth target. All-aspect.
+		_white_warning = _incoming_radar_lock_exists()
+	else:
+		# Legacy Classic 1v1: the original single-target FlightController lock
+		# + GHOST memory + player radar_locked white warning.
+		_was_own_lock = _own_lock
+		_own_lock = bool(enemy.get("radar_locked"))
+		_own_lock_estimate = {}
+		if _own_lock and enemy.has_method("get_lock_estimate"):
+			_own_lock_estimate = enemy.call("get_lock_estimate")
+		if _own_lock:
+			var locked_pos: Vector2 = _own_lock_estimate.get("position", player.global_position)
+			_last_lock_position = locked_pos
 			_ghost_active = false
-	if _own_lock and not _player_aircraft_known:
-		_identify_player()
-	# White RWR warning: player radar has locked AI and player is inside AI's own
-	# configured tracking-warning response half-angle.
-	_white_warning = false
-	# Opponent radar lock is now the shared FlightController state, available on
-	# both sides (previously only the right-side EnemyFighter exposed it).
-	if bool(player.get("radar_locked")):
-		var dir := to_player.normalized()
-		var forward := Vector2.UP.rotated(enemy.global_rotation)
-		var half := deg_to_rad(float(enemy.get("enemy_tracking_warning_half_angle_deg")))
-		if forward.dot(dir) >= cos(half) - 0.0001:
-			_white_warning = true
+			_ghost_age = 0.0
+		elif _was_own_lock:
+			_ghost_active = true
+			_ghost_age = 0.0
+			_ghost_position = _last_lock_position
+		if not _own_lock and _ghost_active:
+			_ghost_age += delta
+			if _ghost_age >= GameConfig.RADAR_GHOST_FADE_SECONDS:
+				_ghost_active = false
+		if _own_lock and not _player_aircraft_known:
+			_identify_player()
+		_white_warning = bool(player.get("radar_locked"))
 	if _white_warning:
 		_last_warning_dir = to_player.normalized()
 	# Red incoming active-radar missile warnings (player-owned missiles only).
@@ -345,13 +554,16 @@ func _update_sensors(delta: float) -> void:
 			var id := int(m.get_instance_id())
 			active_ids[id] = m
 			if not _red_warnings.has(id):
-				var esc := false
-				if _player_aircraft_known and _escape_distance_km > 0.0:
-					var known := _tracking_target_info()
-					if bool(known["known"]):
-						var d_km := enemy.global_position.distance_to(known["position"]) / GameUnits.PIXELS_PER_KM
-						esc = d_km > AIMath.ESCAPE_SELECTION_RATIO * _escape_distance_km
-				_red_warnings[id] = {"missile": m, "onset": _time, "escape_preferred": esc}
+				if _use_new_ai:
+					_red_warnings[id] = _build_new_warning_info(m)
+				else:
+					var esc := false
+					if _player_aircraft_known and _escape_distance_km > 0.0:
+						var known := _tracking_target_info()
+						if bool(known["known"]):
+							var d_km := enemy.global_position.distance_to(known["position"]) / GameUnits.PIXELS_PER_KM
+							esc = d_km > AIMath.ESCAPE_SELECTION_RATIO * _escape_distance_km
+					_red_warnings[id] = {"missile": m, "onset": _time, "escape_preferred": esc}
 	# Remove ended warnings and harmless markers for them.
 	for id in _red_warnings.keys():
 		if not active_ids.has(id):
@@ -397,6 +609,159 @@ func _identify_player() -> void:
 	_safe_escape_seconds = float(ref.get("T_safe_seconds", 25.0))
 
 
+func _refresh_new_radar_sensor(_delta: float) -> void:
+	_was_own_lock = _own_lock
+	if _new_radar == null or not is_instance_valid(_new_radar):
+		return
+	var snapshots: Array = _new_radar.call("get_snapshots")
+	var active_by_target: Dictionary = {}
+	var ghost_by_target: Dictionary = {}
+	_known_target_positions.clear()
+	for raw_snapshot in snapshots:
+		var snapshot: Dictionary = raw_snapshot
+		var target := snapshot.get("target") as Node2D
+		if target == null or not is_instance_valid(target) or not bool(target.get("alive")):
+			continue
+		var target_id := int(target.get_instance_id())
+		_known_target_positions[target_id] = snapshot.get("position", target.global_position)
+		if int(snapshot.get("level", 0)) >= 2:
+			_target_model_memory[target_id] = str(target.get("aircraft_id"))
+		if bool(snapshot.get("ghost", false)):
+			ghost_by_target[target_id] = snapshot
+		else:
+			active_by_target[target_id] = snapshot
+	# Focus: nearest tracked (level >= 2) active target; if none, nearest
+	# observed (level >= 1) active target. Level 1 already counts as "found".
+	var best_target: Node2D = null
+	var best_level := 0
+	var best_distance := INF
+	for raw_id in active_by_target.keys():
+		var candidate_snapshot: Dictionary = active_by_target[raw_id]
+		var candidate := candidate_snapshot.get("target") as Node2D
+		if candidate == null or not is_instance_valid(candidate):
+			continue
+		var candidate_level := int(candidate_snapshot.get("level", 0))
+		if candidate_level < 1:
+			continue
+		var candidate_distance := enemy.global_position.distance_to(candidate_snapshot.get("position", enemy.global_position))
+		var better := best_target == null
+		if not better:
+			var candidate_tracked := candidate_level >= 2
+			var best_tracked := best_level >= 2
+			if candidate_tracked != best_tracked:
+				better = candidate_tracked
+			else:
+				better = candidate_distance < best_distance - 0.001
+		if better:
+			best_target = candidate
+			best_level = candidate_level
+			best_distance = candidate_distance
+	# Agreed 4 km lock hysteresis: keep the current tracked target unless a new
+	# target is closer by MORE than 4 km. Invalid/dead current falls through.
+	var force_idle_reselect := false
+	if _use_new_ai:
+		if _idle_side_fly_active:
+			_idle_reselect_timer -= _delta
+			if _idle_reselect_timer <= 0.0:
+				_idle_reselect_timer = 2.0
+				force_idle_reselect = true
+		else:
+			_idle_reselect_timer = 0.0
+	if _use_new_ai and best_target != null and player != null and is_instance_valid(player) and bool(player.get("alive")):
+		var current_snapshot: Dictionary = active_by_target.get(int(player.get_instance_id()), {})
+		if not current_snapshot.is_empty() and int(current_snapshot.get("level", 0)) >= 2 and best_target != player:
+			var current_distance := enemy.global_position.distance_to(current_snapshot.get("position", enemy.global_position))
+			var new_distance := enemy.global_position.distance_to(best_target.global_position)
+			var current_eligible := _ai_target_launch_eligible(player, current_snapshot.get("position", enemy.global_position))
+			var new_eligible := _ai_target_launch_eligible(best_target, best_target.global_position)
+			var should_switch := force_idle_reselect or current_distance - new_distance > 4.0 * GameUnits.PIXELS_PER_KM or (not current_eligible and new_eligible)
+			if not should_switch:
+				best_target = player
+				best_level = int(current_snapshot.get("level", 2))
+				best_distance = current_distance
+	if _use_new_ai and _gunfight_target != null and is_instance_valid(_gunfight_target) and bool(_gunfight_target.get("alive")):
+		if enemy.global_position.distance_to(_gunfight_target.global_position) / GameUnits.PIXELS_PER_KM <= GUNFIGHT_RANGE_KM + 0.0001:
+			best_target = _gunfight_target
+	if best_target != null and best_target != player:
+		player = best_target
+		var switched_id := int(player.get_instance_id())
+		_own_lock = false
+		_own_lock_estimate.clear()
+		_ghost_active = false
+		_ghost_age = 0.0
+		_visual_active = false
+		_gunfight_started = false
+		_gun_engage_initialized = false
+		_gun_bite = false
+		_own_approach = false
+		_own_last_distance_km = -1.0
+		_hint_timer = 0.0
+		_player_aircraft_known = _target_model_memory.has(switched_id)
+		_last_lock_position = Vector2(_known_target_positions.get(switched_id, player.global_position))
+		_last_known_position = _last_lock_position
+		_has_last_known = true
+		_last_known_kind = "position"
+		_last_visual_position = _last_known_position
+		if _player_aircraft_known:
+			_identify_player()
+	var current_id := int(player.get_instance_id())
+	var active: Dictionary = active_by_target.get(current_id, {})
+	var ghost: Dictionary = ghost_by_target.get(current_id, {})
+	var active_level := int(active.get("level", 0))
+	if active_level >= 2:
+		if _new_radar.call("get_fourth_target") != player:
+			_new_radar.call("ai_lock_target", player)
+		_own_lock = _new_radar.call("get_fourth_target") == player
+	else:
+		_own_lock = false
+		if _new_radar.call("get_fourth_target") != null:
+			_new_radar.call("ai_unlock_target")
+	if _own_lock:
+		_engaged_once = true
+	_own_lock_estimate = {}
+	if _own_lock:
+		var estimate: Dictionary = _new_radar.call("get_datalink_estimate_for", player)
+		if estimate.is_empty():
+			var velocity := Vector2.ZERO
+			if player.has_method("get_velocity_vector_kmh"):
+				velocity = player.call("get_velocity_vector_kmh")
+			estimate = {
+				"position": active.get("position", _last_lock_position),
+				"velocity_kmh": velocity,
+			}
+		_own_lock_estimate = estimate
+		_last_lock_position = estimate.get("position", _last_lock_position)
+		_ghost_active = false
+		_ghost_age = 0.0
+	elif not active.is_empty():
+		_last_lock_position = active.get("position", _last_lock_position)
+		_last_known_position = active.get("position", _last_known_position)
+		_has_last_known = true
+		_last_known_kind = "position"
+		_ghost_active = false
+		_ghost_age = 0.0
+	elif not ghost.is_empty():
+		_ghost_active = true
+		_ghost_position = ghost.get("position", _last_lock_position)
+		_ghost_age = float(ghost.get("ghost_age", 0.0))
+	else:
+		_ghost_active = false
+		_ghost_age = 0.0
+	if _own_lock and not _player_aircraft_known:
+		_identify_player()
+
+
+func _incoming_radar_lock_exists() -> bool:
+	if _world == null:
+		return false
+	for child in _world.get_children():
+		if child == _new_radar or not child.has_method("get_fourth_target"):
+			continue
+		if child.call("get_fourth_target") == enemy:
+			return true
+	return false
+
+
 func _apply_cheat_hint() -> void:
 	_last_known_position = player.global_position
 	_has_last_known = true
@@ -428,8 +793,12 @@ func _update_missile_trends(delta: float) -> void:
 		if is_instance_valid(m):
 			var id := int(m.get_instance_id())
 			ids[id] = m
+			var bound_target = m.get("_target") as Node2D
+			var target_id := int(bound_target.get_instance_id()) if bound_target != null and is_instance_valid(bound_target) else 0
 			if not _missile_states.has(id):
-				_missile_states[id] = {"effective": true, "last_distance": null}
+				_missile_states[id] = {"effective": true, "last_distance": null, "target_id": target_id}
+			else:
+				_missile_states[id]["target_id"] = target_id
 	for id in _missile_states.keys():
 		if not ids.has(id):
 			_missile_states.erase(id)
@@ -437,16 +806,29 @@ func _update_missile_trends(delta: float) -> void:
 	if _eval_timer >= APPROACH_WINDOW - 0.000001:
 		_eval_timer = fmod(_eval_timer, APPROACH_WINDOW)
 		var info := _tracking_target_info()
-		if bool(info["known"]):
-			var target_pos: Vector2 = info["position"]
-			for m in alive_missiles:
-				if not is_instance_valid(m):
-					continue
-				var m_node: Node2D = m
-				var id := int(m_node.get_instance_id())
-				if not _missile_states.has(id):
-					continue
-				var state_info: Dictionary = _missile_states[id]
+		var primary_known := bool(info["known"])
+		# Evaluate each missile only against the target it is actually bound to
+		# (not the current primary target). Any bound target still closing counts
+		# as effective regardless of datalink/guidance mode.
+		for m in alive_missiles:
+			if not is_instance_valid(m):
+				continue
+			var m_node: Node2D = m
+			var id := int(m_node.get_instance_id())
+			if not _missile_states.has(id):
+				continue
+			var state_info: Dictionary = _missile_states[id]
+			var target_id := int(state_info.get("target_id", 0))
+			var target_pos: Vector2
+			var target_known := false
+			if target_id != 0:
+				if target_id == int(player.get_instance_id()) and primary_known:
+					target_pos = info["position"]
+					target_known = true
+				elif _known_target_positions.has(target_id):
+					target_pos = _known_target_positions[target_id]
+					target_known = true
+			if target_known:
 				var d_km: float = m_node.global_position.distance_to(target_pos) / GameUnits.PIXELS_PER_KM
 				if state_info["last_distance"] != null:
 					var delta_d: float = d_km - float(state_info["last_distance"])
@@ -456,6 +838,8 @@ func _update_missile_trends(delta: float) -> void:
 						state_info["effective"] = false
 				state_info["last_distance"] = d_km
 				_missile_states[id] = state_info
+		if primary_known:
+			var target_pos: Vector2 = info["position"]
 			var own_d_km := enemy.global_position.distance_to(target_pos) / GameUnits.PIXELS_PER_KM
 			if _own_last_distance_km >= 0.0:
 				var own_delta := own_d_km - _own_last_distance_km
@@ -469,6 +853,18 @@ func _update_missile_trends(delta: float) -> void:
 			# not pretend to know whether any missile is closing.
 			_own_last_distance_km = -1.0
 			_own_approach = false
+
+
+func _effective_missile_count_for(target: Node2D) -> int:
+	if target == null or not is_instance_valid(target):
+		return 0
+	var target_id := int(target.get_instance_id())
+	var count := 0
+	for id in _missile_states.keys():
+		var state_info: Dictionary = _missile_states[id]
+		if int(state_info.get("target_id", 0)) == target_id and bool(state_info.get("effective", false)):
+			count += 1
+	return count
 
 
 func _effective_missile_count() -> int:
@@ -554,7 +950,10 @@ func _update_state_machine(delta: float, new_info: bool) -> void:
 func _desired_nondefense_state() -> int:
 	if _gunfight_started:
 		return BigState.DOGFIGHT
-	if _own_lock:
+	if _use_new_ai:
+		if _own_lock or _control_distance_active or _engaged_once:
+			return BigState.MISSILE_ATTACK
+	elif _own_lock:
 		return BigState.MISSILE_ATTACK
 	return BigState.SEARCH
 
@@ -608,6 +1007,10 @@ func _enter_defense() -> void:
 		var winfo: Dictionary = _red_warnings[id]
 		if bool(winfo.get("escape_preferred", false)):
 			_defense_mode = "escape"
+		if winfo.has("escape_distance_km") and float(winfo["escape_distance_km"]) > 0.0:
+			_escape_distance_km = float(winfo["escape_distance_km"])
+		if winfo.has("safe_escape_seconds") and float(winfo["safe_escape_seconds"]) > 0.0:
+			_safe_escape_seconds = float(winfo["safe_escape_seconds"])
 	_three_nine_has_heading = false
 	_three_nine_error_shrink = 1.0
 	_three_nine_priority_id = 0
@@ -738,10 +1141,126 @@ func _tick_search(delta: float) -> void:
 	_steer_to_forward_angle(desired_forward, delta)
 
 
+## Minimal circular arc covering the given absolute bearings. Brute force is
+## tiny here (at most 4 side-fly targets). Ties choose the first candidate
+## order deterministically.
+func _ai_target_launch_eligible(target: Node2D, target_position: Vector2) -> bool:
+	if target == null or not is_instance_valid(target) or not bool(target.get("alive")):
+		return false
+	if int(enemy.get("missile_count")) <= 1:
+		return false
+	var distance_km := enemy.global_position.distance_to(target_position) / GameUnits.PIXELS_PER_KM
+	if distance_km > pref_b_km:
+		return false
+	var direction := target_position - enemy.global_position
+	if direction.length_squared() <= 0.000001:
+		return false
+	var forward := Vector2.UP.rotated(enemy.global_rotation)
+	if rad_to_deg(absf(forward.angle_to(direction))) > 30.0 + 0.0001:
+		return false
+	return _effective_missile_count_for(target) < (1 if _use_new_ai else 2)
+
+
+func _minimal_cover_arc(bearings: Array) -> Dictionary:
+	if bearings.is_empty():
+		return {"width": 0.0, "center": 0.0}
+	var best_width := TAU + 1.0
+	var best_start := 0.0
+	for start_index in range(bearings.size()):
+		var start := float(bearings[start_index])
+		var max_delta := 0.0
+		for other in bearings:
+			var delta := fposmod(float(other) - start, TAU)
+			if delta > max_delta:
+				max_delta = delta
+		if max_delta < best_width - 0.000001:
+			best_width = max_delta
+			best_start = start
+		elif absf(max_delta - best_width) <= 0.000001:
+			# Opposite/equal-width tie: prefer the arc center requiring less turn
+			# from the current nose; if still equal keep the first (earlier found).
+			var candidate_center := wrapf(start + max_delta * 0.5, -PI, PI)
+			var best_center := wrapf(best_start + best_width * 0.5, -PI, PI)
+			if absf(wrapf(candidate_center - _current_forward_angle(), -PI, PI)) < absf(wrapf(best_center - _current_forward_angle(), -PI, PI)) - 0.000001:
+				best_width = max_delta
+				best_start = start
+	return {"width": best_width, "center": wrapf(best_start + best_width * 0.5, -PI, PI)}
+
+
+## Public/testable multi-target side-fly plan:
+## 1. candidate = all active non-GHOST radar targets with level >= 2;
+## 2. sort by distance to this AI, keep at most 4 nearest;
+## 3. from nearest outwards, add one at a time and find the minimum covering
+##    arc; stop at the first candidate that no longer fits (no skipping);
+## 4. fit means the sector can be pushed to one cone side with 5 degree
+##    margin: width/2 + 5 <= search half-angle;
+## 5. lateral offset = min(half-angle - 5 - width/2, 90 degrees).
+## Returns {} when no candidate fits.
+func compute_side_fly_plan(snapshots: Array, half_angle_deg: float, allowed_ids: Array = []) -> Dictionary:
+	var candidates: Array = []
+	for raw_snapshot in snapshots:
+		var snapshot: Dictionary = raw_snapshot
+		if bool(snapshot.get("ghost", false)):
+			continue
+		if int(snapshot.get("level", 0)) < 2:
+			continue
+		if not allowed_ids.is_empty():
+			var raw_target = snapshot.get("target")
+			if raw_target == null or not is_instance_valid(raw_target) or not allowed_ids.has(int(raw_target.get_instance_id())):
+				continue
+		var position: Vector2 = snapshot.get("position", enemy.global_position)
+		candidates.append({
+			"position": position,
+			"distance": enemy.global_position.distance_to(position),
+			"target": snapshot.get("target"),
+		})
+	candidates.sort_custom(func(a, b): return float(a["distance"]) < float(b["distance"]))
+	if candidates.size() > SIDE_FLY_TARGET_LIMIT:
+		candidates.resize(SIDE_FLY_TARGET_LIMIT)
+	var plan: Dictionary = {}
+	var bearings: Array = []
+	for candidate in candidates:
+		var target_position: Vector2 = candidate["position"]
+		bearings.append((target_position - enemy.global_position).angle())
+		var arc := _minimal_cover_arc(bearings)
+		var width_deg := rad_to_deg(float(arc["width"]))
+		if width_deg * 0.5 > half_angle_deg - 5.0 + 0.0001:
+			break
+		var offset_deg := minf(maxf(half_angle_deg - 5.0 - width_deg * 0.5, 0.0), 90.0)
+		plan = {
+			"valid": true,
+			"count": bearings.size(),
+			"width_deg": width_deg,
+			"offset_deg": offset_deg,
+			"center_bearing": float(arc["center"]),
+			"targets": candidates.slice(0, bearings.size()),
+		}
+	return plan
+
+
 func _tick_attack(delta: float) -> void:
+	_idle_side_fly_active = false
 	var info := _tracking_target_info()
 	var desired_forward := _current_forward_angle()
 	var has_target := bool(info["known"])
+	var remaining := int(enemy.get("missile_count"))
+	if _control_distance_active and remaining <= 1:
+		_control_distance_active = false
+	if _control_distance_active:
+		# Distance recovery must finish even if the target leaves the radar cone
+		# and the radar unlocks during the turn-away. Use the best available
+		# reference (live/estimate/ghost/last known) and keep flying away.
+		var reference_pos: Vector2 = _last_known_position
+		if has_target:
+			reference_pos = Vector2(info["position"])
+		var away := enemy.global_position - reference_pos
+		var control_distance_km := away.length() / GameUnits.PIXELS_PER_KM
+		if control_distance_km >= pref_high_km - 0.02:
+			_control_distance_active = false
+		else:
+			var away_forward := away.angle() if away.length_squared() > 0.0001 else _current_forward_angle()
+			_steer_to_forward_angle(away_forward, delta)
+			return
 	if not has_target:
 		# During a lock-loss exit delay or GHOST, head toward the best search
 		# direction: warning bearing, ghost position, or last known position.
@@ -757,41 +1276,76 @@ func _tick_attack(delta: float) -> void:
 	var to_target := target_pos - enemy.global_position
 	var distance_km := to_target.length() / GameUnits.PIXELS_PER_KM
 	var target_angle := to_target.angle() if to_target.length_squared() > 0.0001 else _current_forward_angle()
-	var remaining := int(enemy.get("missile_count"))
-	var effective := _effective_missile_count()
+	var effective := _effective_missile_count_for(player)
+	## Experimental new AI: one effective missile per bound target. Legacy
+	## Classic keeps its original two-effective-missile standoff/control rule.
+	var effective_goal := 1 if _use_new_ai else 2
 	var side_on := false
 	# 1) Last missile is reserved in ordinary missile combat: close to 3 km.
 	if remaining <= 1:
 		_control_distance_active = false
 		_side_on_active = false
 		desired_forward = target_angle
-	elif _control_distance_active:
-		# Finish distance recovery to preference upper bound b, even if a
-		# launch opportunity appeared meanwhile. Only defense can interrupt.
-		desired_forward = (enemy.global_position - target_pos).angle()
-		if distance_km >= pref_high_km - 0.02:
-			_control_distance_active = false
-	elif effective >= 2 and distance_km < pref_low_km:
+	elif effective >= effective_goal and distance_km < pref_low_km:
 		_control_distance_active = true
 		_side_on_active = false
 		desired_forward = (enemy.global_position - target_pos).angle()
-	elif effective < 2:
+	elif effective < effective_goal:
 		# Need/re-fire a missile: nose toward target to get the ±30° solution.
 		_side_on_active = false
 		desired_forward = target_angle
 	else:
-		# Standoff station: target near one side of the radar cone, chosen side
-		# kept. Uses min(half-angle - 5°, 90°) as the target bearing offset.
-		if not _side_on_active:
-			var rel := wrapf(target_angle - _current_forward_angle(), -PI, PI)
-			_side_sign = 1.0 if rel >= 0.0 else -1.0
-			_side_on_active = true
-		side_on = true
+		# Multi-target standoff: keep as many nearest tracked targets as fit,
+		# at most SIDE_FLY_TARGET_LIMIT (4), in one covering sector pushed to
+		# one side of the radar cone. Never skip an unfitting nearer target.
 		var half_angle := 60.0
 		if _enemy_radar != null:
 			half_angle = float(_enemy_radar.get("search_half_angle_deg"))
-		var aspect := deg_to_rad(minf(maxf(half_angle - 5.0, 1.0), 90.0))
-		desired_forward = target_angle - _side_sign * aspect
+		var side_plan: Dictionary = {}
+		if _new_radar != null and is_instance_valid(_new_radar):
+			var live_snapshots: Array = _new_radar.call("get_snapshots")
+			if _use_new_ai and _side_on_active and not _side_plan_ids.is_empty():
+				var has_new_tracked := false
+				for raw_snap in live_snapshots:
+					var snap: Dictionary = raw_snap
+					if bool(snap.get("ghost", false)) or int(snap.get("level", 0)) < 2:
+						continue
+					var snap_target = snap.get("target")
+					if snap_target != null and is_instance_valid(snap_target) and not _side_plan_ids.has(int(snap_target.get_instance_id())):
+						has_new_tracked = true
+						break
+				if not has_new_tracked:
+					side_plan = compute_side_fly_plan(live_snapshots, half_angle, _side_plan_ids)
+				if not bool(side_plan.get("valid", false)):
+					_side_plan_ids.clear()
+			if side_plan.is_empty():
+				side_plan = compute_side_fly_plan(live_snapshots, half_angle)
+		if not _use_new_ai:
+			_side_plan_ids.clear()
+		elif bool(side_plan.get("valid", false)):
+			_side_plan_ids.clear()
+			for item in side_plan.get("targets", []):
+				var held = item.get("target")
+				if held != null and is_instance_valid(held):
+					_side_plan_ids.append(int(held.get_instance_id()))
+		if bool(side_plan.get("valid", false)):
+			if not _side_on_active:
+				var rel_plan := wrapf(float(side_plan["center_bearing"]) - _current_forward_angle(), -PI, PI)
+				_side_sign = 1.0 if rel_plan >= 0.0 else -1.0
+				_side_on_active = true
+			_side_on_active = true
+			_idle_side_fly_active = true
+			side_on = true
+			desired_forward = float(side_plan["center_bearing"]) - _side_sign * deg_to_rad(float(side_plan["offset_deg"]))
+		else:
+			# Legacy single-target fallback when no multi-target plan is valid.
+			if not _side_on_active:
+				var rel := wrapf(target_angle - _current_forward_angle(), -PI, PI)
+				_side_sign = 1.0 if rel >= 0.0 else -1.0
+				_side_on_active = true
+			side_on = true
+			var aspect := deg_to_rad(minf(maxf(half_angle - 5.0, 1.0), 90.0))
+			desired_forward = target_angle - _side_sign * aspect
 	# Ordinary missile launch gate (not in gunfight).
 	if (
 		not _control_distance_active
@@ -799,7 +1353,7 @@ func _tick_attack(delta: float) -> void:
 		and _own_lock
 		and _has_last_known
 		and _own_approach
-		and effective < 2
+		and effective < effective_goal
 		and distance_km <= pref_b_km
 	):
 		var forward := Vector2.UP.rotated(enemy.global_rotation)
@@ -807,7 +1361,7 @@ func _tick_attack(delta: float) -> void:
 		var angle_deg := rad_to_deg(absf(forward.angle_to(dir)))
 		if angle_deg <= 30.0 + 0.0001:
 			if _enemy_missiles != null and _enemy_missiles.has_method("try_fire_ai"):
-				_enemy_missiles.call("try_fire_ai")
+				_enemy_missiles.call("try_fire_ai", player)
 	_steer_to_forward_angle(desired_forward, delta)
 
 
@@ -831,6 +1385,17 @@ func _tick_dogfight(delta: float) -> void:
 	elif _has_last_known:
 		guidance_pos = _last_known_position
 	if _visual_lost_timer >= VISUAL_LOSS_SEARCH_SECONDS:
+		if _use_new_ai and int(enemy.get("missile_count")) > 1:
+			# Not missile-tight: after the 30 s visual search, leave the
+			# gunfight and re-evaluate the nearest target in missile combat.
+			_gunfight_started = false
+			_gunfight_missile_used.clear()
+			_gunfight_visual_ids.clear()
+			_visual_lost_timer = 0.0
+			_pending_state = -1
+			_pending_remaining = 0.0
+			_enter_state(BigState.SEARCH)
+			return
 		_apply_cheat_hint()
 		guidance_pos = _last_known_position
 		_visual_lost_timer = 0.0
@@ -886,11 +1451,16 @@ func _tick_visual_gunfight(delta: float) -> void:
 	# only then use the cannon. In gunfight the missile gate is bite + real
 	# radar lock + ammo + cooldown (no preference/approach/effective/reserve).
 	var remaining := int(enemy.get("missile_count"))
-	if remaining > 0:
+	var gun_target_id := int(player.get_instance_id())
+	var can_use_gunfight_missile := remaining > 0 and (not _use_new_ai or not _gunfight_missile_used.has(gun_target_id))
+	if can_use_gunfight_missile:
 		_request_cannon(false)
-		if _gun_bite and bool(enemy.get("radar_locked")):
+		if _gun_bite and _own_lock:
 			if _enemy_missiles != null and _enemy_missiles.has_method("try_fire_ai"):
-				_enemy_missiles.call("try_fire_ai")
+				if bool(_enemy_missiles.call("try_fire_ai", player)) and _use_new_ai:
+					# One missile quota per enemy in this gunfight; re-entering
+					# visual range grants a fresh quota for that enemy.
+					_gunfight_missile_used[gun_target_id] = true
 		# Keep the cannon heat latch updated even while not firing.
 		_update_cannon_heat_latch()
 		return
@@ -962,7 +1532,10 @@ func _tick_reverse_escape(top_id: int, ids: Array, delta: float) -> void:
 	for id in ids:
 		if _red_warnings.has(id):
 			var onset := float(_red_warnings[id]["onset"])
-			if _time - onset < _safe_escape_seconds:
+			var warning_safe := float(_red_warnings[id].get("safe_escape_seconds", _safe_escape_seconds))
+			if warning_safe <= 0.0:
+				warning_safe = _safe_escape_seconds
+			if _time - onset < warning_safe:
 				all_safe = false
 				break
 	if all_safe:

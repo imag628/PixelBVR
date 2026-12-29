@@ -43,9 +43,6 @@
         "search_range_km": 40.0,
         "search_half_angle_deg": 60.0
       },
-      "rwr": {
-        "enemy_tracking_warning_half_angle_deg": 90.0
-      },
       "countermeasures": {
         "chaff_charges": 20,
         "chaff_replenish_seconds": 6.0

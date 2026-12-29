@@ -19,12 +19,12 @@ const FIRE_TIMER_EPSILON := 0.0001
 @export var player_path: NodePath
 @export var enemy_path: NodePath
 @export var weapon_state_path: NodePath
-@export var fire_rate_per_second: float = 12.0
+@export var fire_rate_per_second: float = 5.0
 @export var max_ammo: int = 100
 @export var burst_duration_seconds: float = 2.0
 @export var full_cool_seconds: float = 3.0
 @export var reload_seconds: float = 10.0
-@export var muzzle_speed_kmh: float = 3600.0
+@export var muzzle_speed_kmh: float = 3000.0
 @export var bullet_lifetime_seconds: float = 2.5
 @export var aircraft_id: String = "f35a_current"
 

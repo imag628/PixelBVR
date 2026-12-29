@@ -2,9 +2,10 @@ extends Node
 
 ## Player-facing multi-target radar (new radar design).
 ##
-## Only mounted by the Debug -> RADAR TEST battle for now. Existing Solo / LAN /
-## PvP keep using FlightController.radar_locked + TargetTracker until the
-## multi-target weapon, AI and networking rules are ready.
+## Mounted for the player in Debug -> RADAR TEST and formal Classic/Quickstart
+## single-player. AI VS AI, LAN and local PvP still use
+## FlightController.radar_locked + TargetTracker until the multi-target AI and
+## networking rules are ready.
 ##
 ## State per enemy:
 ##   observed (level 1) -> tracked (level 2) via margin >= 0 for 2 s
@@ -30,6 +31,16 @@ const DV_REQ_CURVE_POWER := 3.0
 const CHAFF_WINDOW_HALF_ANGLE_DEG := 7.5
 const EPSILON := 0.000001
 
+## Owner aircraft relative to this RadarSystem's parent (default player).
+## Extra enemy test instances override this; the player-facing instance keeps
+## the original path and receives Q/X input.
+@export var player_path: NodePath = NodePath("../PlayerFighter")
+@export var accept_input: bool = true
+## RADAR TEST enemy test emitters use this fallback driver: after the target
+## becomes tracked (level 2), automatically lock it as level 4. Real enemy AI
+## will replace this later; the player-facing radar leaves it false.
+@export var auto_lock_when_tracked: bool = false
+
 var _player: Node2D
 var _radar: Node2D
 var _chaff: Node
@@ -45,13 +56,15 @@ func _ready() -> void:
 	GameSettings.ensure_actions()
 	var world := get_parent()
 	if world != null:
-		_player = world.get_node_or_null("PlayerFighter") as Node2D
+		_player = get_node_or_null(player_path) as Node2D
+		if _player == null:
+			_player = world.get_node_or_null("PlayerFighter") as Node2D
 		_chaff = world.get_node_or_null("ChaffField")
 	if _player != null:
 		_radar = _player.get_node_or_null("Radar") as Node2D
 	if _player == null or _radar == null:
 		push_warning("RadarSystem: missing player or Radar node")
-	set_process_unhandled_input(true)
+	set_process_unhandled_input(accept_input)
 
 
 func set_targets(targets: Array) -> void:
@@ -152,6 +165,30 @@ func get_fourth_target() -> Node2D:
 	return _locked_target
 
 
+## AI drivers use only levels 1/2/4 (no cursor step): directly lock a tracked
+## target as level 4, or clear the lock without touching the player's cursor.
+func ai_lock_target(target: Node2D) -> bool:
+	if target == null:
+		_locked_target = null
+		return true
+	var entry := _entry_for_target(target)
+	if entry.is_empty() or not bool(entry["tracked"]) or bool(entry["ghosted"]):
+		return false
+	_locked_target = target
+	return true
+
+
+func ai_unlock_target() -> void:
+	_locked_target = null
+
+
+func get_target_level(target: Node2D) -> int:
+	var entry := _entry_for_target(target)
+	if entry.is_empty() or bool(entry["ghosted"]) or not bool(entry["seen_inside"]) and not bool(entry["in_cone"]):
+		return 0
+	return _effective_level(entry)
+
+
 ## Carrier datalink for a missile that was launched on this target. Each missile
 ## keeps its own bound target; the current fourth-target selection is only the
 ## launch binding. Datalink remains available while the bound target is a live
@@ -230,6 +267,10 @@ func _physics_process(delta: float) -> void:
 		var locked_entry := _entry_for_target(_locked_target)
 		if locked_entry.is_empty() or not bool(locked_entry["tracked"]):
 			_locked_target = null
+	if auto_lock_when_tracked and _locked_target == null and _cursor_target != null:
+		var auto_entry := _entry_for_target(_cursor_target)
+		if not auto_entry.is_empty() and bool(auto_entry["tracked"]):
+			_locked_target = _cursor_target
 
 
 func _update_entry(entry: Dictionary, delta: float) -> void:
@@ -347,6 +388,7 @@ func _invalidate_entry(entry: Dictionary, make_ghost: bool) -> void:
 	if make_ghost and not bool(entry["ghosted"]):
 		_ghosts.append({
 			"target_id": int(entry["target_id"]),
+			"target": target,
 			"level": last_level,
 			"is_cursor": was_cursor,
 			"locked": was_locked,
@@ -503,6 +545,7 @@ func get_snapshots() -> Array[Dictionary]:
 		var level := _effective_level(entry)
 		result.append({
 			"ghost": false,
+			"target": target,
 			"level": level,
 			"is_cursor": _cursor_target == target,
 			"locked": _locked_target == target,
@@ -527,6 +570,7 @@ func get_snapshots() -> Array[Dictionary]:
 		var ghost_position: Vector2 = ghost["position"]
 		result.append({
 			"ghost": true,
+			"target": ghost.get("target", null),
 			"level": int(ghost["level"]),
 			"is_cursor": bool(ghost["is_cursor"]),
 			"locked": bool(ghost["locked"]),

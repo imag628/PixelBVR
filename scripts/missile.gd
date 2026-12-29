@@ -73,6 +73,12 @@ var _tracker: Node
 var _target: Node2D
 var _chaff_field: Node
 var _visual: Sprite2D
+## Full-range proximity fuse (multi-target/new radar rule): every live aircraft
+## in the missile's world, including the launcher and non-bound aircraft.
+## The launcher is ignored until the missile has first flown clear of its own
+## fuse radius, then re-entering that radius can destroy it.
+var _launcher_fuse_armed: bool = false
+var _aircraft_prev_positions: Dictionary = {}
 
 var _last_est_position: Vector2 = Vector2.ZERO
 var _last_est_velocity_kmh: Vector2 = Vector2.ZERO
@@ -174,6 +180,8 @@ func setup(player_node: Node2D, tracker_node: Node, target_node: Node2D, particl
 	age = 0.0
 	alive = true
 	_prev_target_position = _target.global_position if _target != null else global_position
+	_launcher_fuse_armed = false
+	_aircraft_prev_positions.clear()
 
 	if _target != null and _datalink_available():
 		mode = Mode.DATALINK
@@ -209,16 +217,13 @@ func _physics_process(delta: float) -> void:
 	_update_speed(actual_g, delta)
 	_move(delta)
 
-	if target_alive and _target != null and _target_is_alive():
-		var new_target_position: Vector2 = _target.global_position
-		if _segment_passes_within_fuse(
-			previous_position - previous_target_position,
-			global_position - new_target_position
-		):
-			if _target.has_method("take_hit"):
-				_target.call("take_hit")
-			_finish(true)
-			return
+	# Full-range proximity fuse: do not limit detonation to the bound target.
+	# Any aircraft inside the fuse (including non-bound aircraft, friendlies and
+	# the launcher after it has flown clear once) is destroyed together, and the
+	# missile ends immediately.
+	if _check_full_range_fuse(previous_position):
+		_finish(true)
+		return
 
 	age += delta
 	if speed_kmh > self_destruct_speed_kmh:
@@ -592,6 +597,51 @@ func _segment_passes_within_fuse(relative_start: Vector2, relative_end: Vector2)
 		return closest.length() <= GameUnits.km_to_world_pixels(fuse_radius_km)
 	# Direct contact only for a fuse-disabled missile; every aircraft is a point mass.
 	return closest.length_squared() <= 0.00000001
+
+
+func _fuse_clearance_world() -> float:
+	if proximity_fuse_enabled:
+		return GameUnits.km_to_world_pixels(fuse_radius_km)
+	return 0.001
+
+
+func _check_full_range_fuse(previous_position: Vector2) -> bool:
+	if _player == null or not is_instance_valid(_player):
+		return false
+	var world := _player.get_parent()
+	if world == null:
+		return false
+	var launcher := _player
+	var clearance := _fuse_clearance_world()
+	var launcher_was_armed := _launcher_fuse_armed
+	if not _launcher_fuse_armed and global_position.distance_to(launcher.global_position) > clearance + 0.001:
+		_launcher_fuse_armed = true
+	var hits: Array[Node2D] = []
+	for child in world.get_children():
+		var aircraft := child as Node2D
+		if aircraft == null or not is_instance_valid(aircraft):
+			continue
+		if not aircraft.has_method("take_hit") or not aircraft.has_method("get_velocity_vector_kmh"):
+			continue
+		if not bool(aircraft.get("alive")):
+			continue
+		var id := int(aircraft.get_instance_id())
+		var prev_pos: Vector2 = _aircraft_prev_positions.get(id, aircraft.global_position)
+		if aircraft == launcher and not launcher_was_armed:
+			continue
+		if _segment_passes_within_fuse(previous_position - prev_pos, global_position - aircraft.global_position):
+			hits.append(aircraft)
+	# Store positions after testing so the next frame sweeps from this position.
+	for child in world.get_children():
+		var aircraft := child as Node2D
+		if aircraft != null and is_instance_valid(aircraft) and aircraft.has_method("take_hit") and aircraft.has_method("get_velocity_vector_kmh"):
+			_aircraft_prev_positions[int(aircraft.get_instance_id())] = aircraft.global_position
+	if hits.is_empty():
+		return false
+	for aircraft in hits:
+		if is_instance_valid(aircraft) and bool(aircraft.get("alive")) and aircraft.has_method("take_hit"):
+			aircraft.call("take_hit")
+	return true
 
 
 func _target_velocity_kmh() -> Vector2:

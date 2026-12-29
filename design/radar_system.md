@@ -1,14 +1,15 @@
-# PixelBVR 新雷达与 RADAR TEST 调试模式（玩家端 + 导弹数据链封测）
+# PixelBVR 新雷达与 RADAR TEST 调试模式（玩家端 + 导弹数据链 + 多来源 RWR + Classic/Quickstart 正式接入）
 
-日期：2026-12-29（v0.23 后开发；新雷达仍只在 RADAR TEST 封测）
+日期：2026-12-29（v0.23 后开发；玩家端新雷达已接入 Classic/Quickstart 正式单机，其余正式模式待 AI/联网）
 
 ## 范围
 
-按用户确认的顺序先做玩家端新雷达，并**先只放进调试模式封测**：
+按用户确认的顺序先做玩家端新雷达，先放进调试模式封测，再接入正式单机：
 
 - 新雷达核心、光标/锁定、质量升降级、容忍/GHOST、分级 HUD/小地图、Q/X 按键。
-- 只在 `DEBUG → RADAR TEST` 场景挂载。
-- 正式 Solo / Quickstart / AI VS AI / LAN / 本地 PvP 仍走旧单目标雷达和旧导弹/AI 逻辑；新雷达的玩家导弹/数据链接入仅在 RADAR TEST 生效，AI、RWR、网络同步仍待后续接入。
+- Classic / Quickstart 正式单机：**玩家侧**挂载新 RadarSystem、玩家导弹绑定/数据链、新 HUD/小地图与触摸雷达键（`MatchController._setup_formal_new_player_radar_runtime()`，见下文）。
+- `DEBUG → RADAR TEST`：保留三靶机、玩家新雷达、玩家导弹数据链与多来源 RWR。
+- AI VS AI / LAN / 本地 PvP 仍走旧单目标雷达和旧导弹/AI 逻辑（AI 新雷达、网络同步与 P2 N/M 尚未完成）；多来源 RWR 仅在 RADAR TEST 生效，正式单机暂留旧 `RwrHud`。
 
 ## 已实现规则
 
@@ -84,6 +85,23 @@
 - **主动追踪**：进入自身 ±45° / 12 km 后由自身雷达接管并绑定该目标；之后按旧导弹的几何出界 1 秒容忍、质量低 3 秒脱锁和自毁规则，脱锁后进入不可复锁的惯导（`INERTIAL_NO_SEARCH`）。绑定目标死亡也不消失，按最后状态转惯导直至自毁。
 - **命中与击毁**：当前近炸仍只对这块导弹的绑定目标判定（`take_hit()`，一击击毁）；RADAR TEST 的克隆敌机继承 `FlightController`，可被击毁。全范围近炸（包括发射者/非绑定飞机）仍留到后续。
 
+### 多来源 RWR（2026-12-29 接入，RADAR TEST）
+
+- 新脚本 `radar_rwr_hud.gd` 替代 RADAR TEST 中隐藏的旧 `RwrHud`（旧 `RwrHud` 仍隐藏且不驱动旧白环音效）。`MatchController` 为三架靶机各挂一个 `RadarSystem` 作为**敌方测试雷达源**（`accept_input=false`、`player_path` 指向对应靶机、只追踪玩家、`auto_lock_when_tracked=true`）：目标连续被跟踪 2 秒成为二级后，测试雷达源自动把它锁成四级（这是 RADAR TEST 的临时测试驱动，后续多敌人 AI 会用真正的选锁逻辑替换；玩家侧 `RadarSystem` 该开关为 false）。
+- **每个敌方雷达源独立判定**：只要该敌方雷达当前有玩家的存活、非 GHOST 快照（≥1 级，含 1 秒出离容忍），就为它画一个白环；多个白环同时显示、可互相重叠，不做优先级合并。每个环以玩家为圆心、指向对应敌方雷达的真实世界方位；采用全向显示。**2026-12-29 已删除飞机的 `rwr.enemy_tracking_warning_half_angle_deg` 参数，旧 `RwrHud` 与新多来源 RWR 统一全向**。
+- **白环半角 10°**（旧为 20°）；半径、厚度、点距/点大小沿用旧 RWR 的世界参考值（Android 仍整体 ×2）。
+- **呼吸/常亮**：普通白环整体透明在 25%–100% 间呼吸，周期 1 秒；若某敌方雷达已把玩家锁为**四级**，对应这个来源的白环**常亮（保持最亮）**，其余仍呼吸。存在呼吸环时推进全局呼吸计时；没有呼吸环时计时清零。全部白环消失后不绘制；回到覆盖重新从一级（呼吸）开始。
+- **红色来袭主动雷达导弹告警不变**：沿用旧 `RwrHud` 的楔形几何（内缘 200/外缘 248、2px 横线、间距 5、半角 ±1.25°）、常亮、与白环的叠放顺序（红先画、白后画），仍从 `EnemyMissileManager.get_active_radar_threats()` 取威胁。新白环音效按确认留到后续，本轮不接。
+
+### 正式模式接入（2026-12-29，Classic / Quickstart 玩家端）
+
+- `MatchController` 在正式 Classic / Quickstart 单机开局挂载玩家新雷达：目标为本局敌机（通常 1 架）；隐藏旧 `LockHud` / `LockBearing`；挂载 `RadarMarksWorld`、`RadarReadoutHud`；分级小地图 `set_graded_radar`；玩家 `MissileManager.use_new_radar`（四级绑定 + 数据链）。`RadarReadoutHud` 在玩家死亡后不再绘制；`DeathMenu` 的根 HUD 与立即隐藏世界标记名单加入 `RadarReadoutHud` / `RadarMarksWorld`。
+- Touch Mode ON 时正式 Classic 也显示 FIRE 左侧上下排列的“切 / 锁”（CYCLE / LOCK）按钮（`_radar_buttons_enabled()` 改为存在可接收输入的玩家 `RadarSystem` 即可，不再限定 RADAR TEST）。
+- **AI 使用新雷达（2026-12-29）**：`EnemyAI.setup()` 为每个 AI 创建 `AIRadarSystem_<飞机名>`（`accept_input=false`，目标为世界内其它飞机，当前正式对局 1v1 即一个主目标），并调用 `EnemyMissileManager.use_new_radar` / `MissileManager.use_new_radar`。AI 只使用一/二/四级：目标连续跟踪 2 秒为二级后，AI 通过 `RadarSystem.ai_lock_target()` 直接锁四级（无光标）；`_own_lock` 来自 AI 新雷达四级目标，导弹由 AI 传入目标并绑定新雷达数据链。AI 的 `_white_warning` 改为扫描其它 `RadarSystem` 的四级目标是否为自己（全向）；AI 的机炮/防御/发射节奏沿用既有逻辑，旧 `FlightController.radar_locked` 不再驱动 AI 锁定判定。AI VS AI 双方 AI 各自使用自己的新雷达（玩家侧 UI 雷达仍不挂在 AI VS AI，由 AI 自有雷达驱动）。
+- **正式单机多来源 RWR**：正式 Classic/Quickstart 隐藏旧 `RwrHud`，新 `RadarRwrHud` 的敌方来源改为敌方 AI 的 AI 雷达（同步呼吸/四级常亮/10° 半角/红弹告警不变）；`EnemyMissileReadout`、`TargetTracker` 仍保留供旧/调试兼容。玩家新雷达四级锁定不再改写旧 `player.radar_locked`。
+- **全范围近炸（2026-12-29）**：`missile.gd` 不再只检查绑定目标，每物理帧对本机所在 World 的所有存活飞机（含非绑定飞机、友军与发射者）做线段-近炸半径检测；命中时同帧对所有范围内飞机调用 `take_hit()` 并立即 `_finish(true)`。发射者需先飞出自身近炸半径后才“武装”，避免从载机位置出膛当帧自爆；武装后折返重新进入半径同样会炸毁发射者。旧 `proximity_fuse_enabled=false` 时按直接接触判定。
+- **暂未切换**：LAN 与本地 PvP（需网络同步与 P2 N/M 绑定，第 4 点）继续旧雷达；多目标 AI 主体（>1 个敌方目标的逐目标档案/分配/多目标侧飞/格斗与防御归属）仍未实装，当前 AI 新雷达以主目标 1v1 运行。
+
 ### 按键
 
 - `GameSettings.ACTIONS` 新增 `radar_cycle`（默认 Q，label `CYCLE TARGET`）与 `radar_lock`（默认 X，label `LOCK TARGET`），可在 Settings → Key Bindings 改键。
@@ -117,12 +135,10 @@
 
 ## 本轮未完成 / 明确保留到后续
 
-- 全范围近炸（所有飞机包括发射者）与任何飞机可被击毁；
-- 多来源 RWR（每敌雷达发现即一个呼吸环、我方被锁四级常亮、白环半角缩为 10°）；当前 RADAR TEST 隐藏旧 `RwrHud`，新 RWR 尚未实装；
-- AI 使用新雷达的一/二/四级（多目标 AI 主体未实装）；
+- 多目标 AI 主体（>1 敌机：逐目标档案、每目标弹效分配、多目标侧飞/格斗/防御归属仍待；当前 Solo/AI VS AI 的 1v1 AI 新雷达一二四级、锁定、导弹绑定已接入）；
 - LAN/PvP 新雷达同步、PvP P2 N/M 绑定；
-- 新雷达音效；
-- 大搜索半角 >90°/180° 时弧图标布局（设计记录中仍待确认）；本版默认 ±60° 使用正常；弧位置使用 wrap 到 ±π 的真实相对方位，不再夹到 ±half_angle（2026-12-29 修正 GHOST 卡虚线边界问题）；
+- 新雷达音效（正式单机新 RWR 仍未接旧锁告警音）；
+- 大搜索半角布局已确认采用 **A 方案（真实相对方位、全向）**：1–3 级图标始终放在以本机为圆心、半径 160 参考像素的 360° 不可见圆上，`marker_radial` 用 wrap 到 ±π 的真实相对方位；>90° 目标可显示在侧后方，180° 自然成整圈；不压回前向弧、不额外画弧线；范围虚线保持现状（180° 两条边界射线在正后方重合，不做边界圆）；
 - 图标尺寸（圆 6px、线 2px；三级空心三角外接圆半径 12px、描边 2.5px；小地图圆/短横等）已按用户反馈微调；三级三角经历 10px 实心 → 18px 空心 → 15px 空心 → 12px 空心的调整，当前为 2026-12-29 最终值。
 
 ## 验证
@@ -137,7 +153,15 @@
   - 锁定 R2 发射绑定 R2 且 `DATALINK`；改锁 R3 后 R2 仍被跟踪、第一枚导弹保持对 R2 的数据链；第二枚绑定 R3；两弹两目标同时在飞；
   - 掉头 `>1 s` 后绑定目标变 GHOST，两弹分别转入 `INERTIAL_SEARCH`；回到覆盖并重新跟踪后数据链能力恢复，但两弹都不重新进入 `DATALINK`；
   - 无四级发射进入 `STRAIGHT_SEARCH` 且无绑定目标；目标进入自身 ±15° / 12 km 后自主捕获并转 `ACTIVE_TRACK`；
-  - 真实发射命中：导弹从数据链进入自身 `ACTIVE_TRACK`，通过近炸击毁绑定的 R2，随后从管理器移除。
+- 真实发射命中：导弹从数据链进入自身 `ACTIVE_TRACK`，通过近炸击毁绑定的 R2，随后从管理器移除。
+- 新增 `tools/radar_rwr_test.gd`，`RADAR_RWR RESULT ALL PASS`：
+  - RADAR TEST 挂载新 `RadarRwrHud`、旧 `RwrHud` 保持隐藏；白环半角 10°；3 个敌方测试雷达各产生一个独立白环且指向各自真实方位；初期全部呼吸且亮度随时间变化；新 RWR 未接旧呼吸峰值音效；
+  - 玩家转向背向时 3 环仍在（全向）；2 秒跟踪后三架测试雷达各自自动锁四级，对应三环全部常亮且无呼吸调制；
+  - 飞出全部敌方雷达覆盖：1 秒容忍内 3 环保留，超过 1 秒全部消失（GHOST 不算发现）；回到覆盖后重新出现 3 个一级呼吸环。
+- 新增 `tools/formal_radar_test.gd`，`FORMAL_RADAR RESULT ALL PASS`（Classic 正式单机场景，不是 RADAR TEST）：
+  - 自动挂载玩家 `RadarSystem`、新标记/读数、分级小地图与 `MissileManager` 新雷达绑定；旧 `LockHud`/`LockBearing` 隐藏并停止处理；旧 `RwrHud` 与 `TargetTracker` 仍在（物理处理）；敌方 AI 控制器仍挂载；
+  - Touch Mode ON 时正式 Classic 出现 `radar_cycle`/`radar_lock` 方块键；触摸 LOCK 可锁定/再解锁；单目标 8 km 场景 2 秒后成为三级光标，Q 不改变唯一目标，X 锁为唯一四级；
+  - 发射导弹绑定四级目标并拿到新 `RadarSystem` 数据链；`AI VS AI` 场景不挂新雷达且保留旧 `LockHud`（明确待第 3 点）。
 - 真实 OpenGL 渲染预览（中文）：
   - `design/radar_test_debug_page_preview.png`（Debug 页入口，选中 RADAR TEST）
   - `design/radar_test_keys_preview.png`（10 项改键页）
@@ -146,5 +170,41 @@
   - `design/radar_test_locked_preview.png`（锁定 R2：白线穿过三角、读数含 F-35A）
   - `design/radar_test_cursor_away_preview.png`（光标移到 R3，R2 保持四级：白线仍指 R2，读数仍为 R2 距离+型号，小地图十字无短横；R3 实心圆加短横）
 - 预览 `design/radar_missile_datalink_preview.png`（锁定 R2 发射、改锁 R3 发射：两枚导弹同时保持各自 DATALINK，弹药 4/6）。
+- RWR 预览 `design/radar_rwr_multi_breathing_preview.png`（初始 3 个敌方雷达各自呼吸白环）与 `design/radar_rwr_mixed_preview.png`（中间 1 个四级常亮环 + 上下 2 个呼吸环）。
+- 正式 Classic 预览 `design/formal_radar_classic_preview.png`（玩家新雷达四级锁定、读数与分级小地图；旧锁定 HUD 已隐藏）。
+- `tools/missile_fuse_test.gd`：`MISSILE_FUSE RESULT ALL PASS`（绑定目标+非绑定目标同帧击毁、范围外存活、出膛不瞬爆、清空半径后折返可炸毁发射者、正常 `MissileManager` 发射 0.5s 不自杀）。
+- `tools/ai_new_radar_test.gd`：`AI_NEW_RADAR RESULT ALL PASS`（AI 自有 `AIRadarSystem_EnemyFighter` 入树、不接受输入、`EnemyMissileManager` 接新雷达、2s 后 AI 四级锁定玩家、进入 MISSILE_ATTACK、AI 导弹 `_tracker`=AI 雷达且 `_target`=玩家、DATALINK、玩家新雷达锁 AI 后 AI 白色告警由新雷达驱动）。
+- `tools/radar_large_angle_test.gd`：`RADAR_LARGE RESULT ALL PASS`（180° 搜索半角下正后方目标快照 bearing=±180°，标记使用真实相对方位且在飞机后方，跟踪正常）。
 - 端到端菜单流程测试：点击 RADAR TEST → START → 切到 `res://scenes/main.tscn`，挂载 `RadarSystem`、`EnemyFighter3`、`DebugViewController` 成功。
 - 既有回归全部通过：`ai_smoke_test.gd`（ALL PASS）、`pvp_shared_world_test.gd`（ALL PASS）、`i18n_smoke_test.gd`（ALL PASS）、Godot import/headless 启动无错误。
+
+
+### AI 控距脱锁修复（2026-12-29）
+
+- 控距阶段优先于无跟踪目标分支：_own_lock=false 时仍按 info / GHOST / 最后已知位置背向拉开，距离到 pref_high_km - 0.02 才清除；转向中目标出雷达锥脱锁不再直接切回 SEARCH。_engaged_once 在首次四级锁定后保持 MISSILE_ATTACK；回头重新捕获并再次四级锁定。	ools/ai_distance_keep_test.gd 全通过。
+
+
+### 多目标 AI 第一步（2026-12-29）
+
+- 已完成：AI 雷达全目标快照名册；焦点选择=最近的二级及以上目标，否则最近的一级及以上观测；焦点切换重置单目标战斗状态，曾达二级的目标记住 aircraft_id；每枚己方导弹按自己的 _target 绑定目标评估接近有效性，_effective_missile_count_for(target) 按目标计数；当前目标的发射/控距使用其独立有效弹数（仍沿用 2 枚阈值）。	ools/ai_multi_target_test.gd 全通过。
+- 待后续：每目标 1 枚上限；多目标侧飞（最少覆盖扇形、距离最长前缀、5°间隔、平分线≤90°）；多敌格斗同场/每敌一次一枚/最小提前量夹角；防御告警按当时最近已知敌机/GHOST 归属；换锁滞回/刷新/平局；最后消失目标搜索与提示；多目标 IFF/友军。
+
+
+### 多目标侧飞 + 最多 4 个目标（2026-12-29）
+
+- 常量 SIDE_FLY_TARGET_LIMIT=4：只取 active 非 GHOST、level>=2、距 AI 最近的 4 个目标。compute_side_fly_plan(snapshots, half_angle_deg)：按距离前缀逐个加入求最小覆盖圆弧，加入后 W/2+5° > 搜索半角即停（不跳过较近放不下的目标）；侧飞偏移 min(半角-5°-W/2, 90°)；左右侧沿用 _side_sign 保持。_tick_attack 侧飞用该计划，失败回退单目标。	ools/ai_side_fly_plan_test.gd 全通过。
+
+
+### 经典模式回滚 & Debug → NEW CLASSIC 实验入口（2026-12-29）
+
+- 默认正式 Classic/Quickstart 恢复旧雷达+旧 AI；新玩家雷达/AI 新雷达/新 RWR/新导弹绑定只在 GameConfig.new_mechanics_classic_mode=true 时启用（Debug 页 NEW CLASSIC 实验模式）。EnemyAI._use_new_ai 控制旧/新分支；classic_rollback_test.gd 验证。
+
+
+### 每目标 1 枚有效弹（2026-12-29）
+
+- 实验模式 effective_goal=1（旧 Classic 仍 2）：对当前绑定目标有效弹达到 1 即不再补射；达标后在 pref_low 内进入控距，距离足够进入多目标侧飞。	ools/ai_new_radar_test、i_distance_keep_test、i_multi_target_test、i_side_fly_plan_test、i_smoke_test、ormal_radar_test、classic_rollback_test 全通过。
+
+
+### 多敌格斗与防御归属（2026-12-29）
+
+- 多敌格斗：≤3km 选提前量夹角最小；每敌各1枚格斗弹，重入视距重置额度；额度用完转机炮；丢失视距30s且导弹不紧张退出格斗。防御：告警亮起时最近已知敌机/GHOST 来源，按记忆机型计算该告警逃逸标准；未知→三九。待换锁滞回/搜索提示/IFF。

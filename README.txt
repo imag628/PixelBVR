@@ -119,7 +119,7 @@ LAN 1v1
 - 悬浮按钮和圆圈指针都是透明的：黑色区域不遮挡后面的点阵、飞机、导弹等；按住按钮时整体平滑淡化到约 38% 不透明度，松开后恢复。
 - 取消 Touch Mode、暂停或玩家阵亡时，悬浮按钮隐藏并清除按住状态；暂停恢复后重新显示（需重新按住按钮）。
 - PVP 中双方各有一套同朝向按钮、各自半屏内独立响应，只有左半屏有暂停按钮；PVP 使用较紧凑按钮尺寸。
-- RADAR TEST 的触屏雷达按钮（Touch Mode ON 时显示）：在 FIRE 左侧上下排列两个近正方形按钮，中文“切 / 锁”（英文 CYCLE / LOCK），分别对应雷达光标循环与锁定；PC 与安卓共用该布局。普通 PC 默认关闭 Touch Mode，安卓默认开启；Touch Mode 关闭时整块触屏界面隐藏。
+- RADAR TEST 与正式 Classic/Quickstart 单机的触屏雷达按钮（Touch Mode ON 时显示）：在 FIRE 左侧上下排列两个近正方形按钮，中文“切 / 锁”（英文 CYCLE / LOCK），分别对应雷达光标循环与锁定；PC 与安卓共用该布局。普通 PC 默认关闭 Touch Mode，安卓默认开启；Touch Mode 关闭时整块触屏界面隐藏。
 
 菜单音效
 --------
@@ -132,7 +132,7 @@ LAN 1v1
 - Classic NvN、Creative 模式
 - ExPower 的机器学习尚未启用（当前为脚本 AI）
 - Android 的 PVP / LAN（PC 独占）
-- 新雷达目前仅在 Debug → RADAR TEST 封测，正式 Classic 1v1 / LAN / PVP 仍使用旧雷达逻辑；新雷达的多源 RWR、全范围近炸（包括发射者/非绑定飞机）、AI 与联机同步尚未接入（玩家导弹数据链仅在 RADAR TEST 可用）
+- 正式 Classic / Quickstart 默认恢复旧版单目标雷达 + 旧 AI（旧 LockHud/RwrHud/TargetTracker、旧导弹跟踪）。新机制玩家雷达/AI 新雷达/多源 RWR 仅在调试页 Debug → NEW CLASSIC（新机制经典 1v1）中测试启用；RADAR TEST 仍为玩家新雷达 + 三靶机测试。NEW CLASSIC 沿用经典 1v1 的随机出生、玩家左/敌方 AI 右、机型与右侧 AI 难度选择及结算，但不默认启用，待测试无误后再决定作为正式模式。LAN / PVP 仍使用旧雷达逻辑；多目标 AI 主体、联机同步与 PvP P2 N/M、新雷达音效仍在后续。
 
 手动修改飞机 / 导弹配置
 ------------------------

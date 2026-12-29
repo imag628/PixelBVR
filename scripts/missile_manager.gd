@@ -25,9 +25,10 @@ var _chaff_field: Node
 var _missiles: Array[Node2D] = []
 var _cooldown: float = 0.0
 var _missile_id: String = "aim_120d"
-## Set only by MatchController for Debug -> RADAR TEST. When present, launches
-## bind to the current level-4 target and each missile receives per-target
-## datalink from the new RadarSystem; formal modes keep the legacy tracker.
+## Set by MatchController for Debug -> RADAR TEST and formal Classic/Quickstart
+## single-player. When present, launches bind to the current level-4 target and
+## each missile receives per-target datalink from the new RadarSystem; AI VS AI,
+## LAN and local PvP keep the legacy tracker.
 var _new_radar: Node
 ## Compatibility for the shared-world PvP P2 HUD (EnemyMissileReadout). P2's
 ## incoming missiles live in P1's normal MissileManager, so it must expose the
@@ -66,14 +67,14 @@ func _physics_process(delta: float) -> void:
 		_try_fire()
 
 
-func try_fire_ai() -> bool:
+func try_fire_ai(target_override: Node2D = null) -> bool:
 	## Symmetric AI entry point: ignores the manual weapon selector and uses the
 	## normal cooldown, missile consumption, lock/datalink launch sequence.
 	if _cooldown > 0.0 or _player == null or _tracker == null or _enemy == null:
 		return false
 	if not bool(_player.get("alive")):
 		return false
-	return _try_fire()
+	return _try_fire(target_override)
 
 
 func get_ai_launch_cooldown_remaining() -> float:
@@ -85,7 +86,7 @@ func _is_missile_selected() -> bool:
 	return _weapon_state == null or not is_instance_valid(_weapon_state) or bool(_weapon_state.call("is_missile_selected"))
 
 
-func _try_fire() -> bool:
+func _try_fire(target_override: Node2D = null) -> bool:
 	if not _player.call("consume_missile"):
 		return false
 	var missile: Node2D = MissileScript.new()
@@ -97,7 +98,10 @@ func _try_fire() -> bool:
 	var target: Node2D = _enemy
 	if _new_radar != null and is_instance_valid(_new_radar):
 		tracker = _new_radar
-		target = _new_radar.call("get_fourth_target") as Node2D
+		if target_override != null and is_instance_valid(target_override):
+			target = target_override
+		else:
+			target = _new_radar.call("get_fourth_target") as Node2D
 	missile.setup(
 		_player,
 		tracker,

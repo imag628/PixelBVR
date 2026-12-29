@@ -1,6 +1,7 @@
 extends Node2D
 
-## World-space display for the new player radar (RADAR TEST only).
+## World-space display for the new player radar (RADAR TEST and formal
+## Classic/Quickstart single-player).
 ##
 ## Levels 1..3 live on a fixed-radius invisible arc around the aircraft, at the
 ## target's current bearing relative to the nose: hollow circle / filled circle

@@ -284,7 +284,6 @@
     "机炮子弹存活时间（秒）": "Cannon bullet lifetime (s)",
     "雷达搜索距离（km）": "Radar search range (km)",
     "雷达搜索半角（°）": "Radar search half-angle (°)",
-    "敌跟踪告警响应半角（°）": "Enemy tracking warning response half-angle (°)",
     "箔条初始数量": "Initial chaff count",
     "箔条补充间隔（秒，0 关闭）": "Chaff replenish interval (s; 0 = off)",
     "助推段贴图路径": "Boost-phase sprite path",

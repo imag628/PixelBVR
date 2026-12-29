@@ -116,3 +116,29 @@
 
 - 三级三角再次缩小（2026-12-29）：triangle_radius_world 15→12 参考像素，triangle_line_width_world 3→2.5；空心等边/向心/四级光标与 GHOST 同步不变；radar_smoke_test 断言 12/2.5；design/radar_system.md 与五个雷达预览更新；import/startup/AI/RADAR/RADAR_MISSILE 回归通过；未重打包/未提交。
 - v0.23 最终覆盖构建（2026-12-29）：PC builds/windows/PixelBVR.exe 导出 11:52:21，106,209,632 bytes，SHA-256 b9b4173c21162a4bc2737c9b06d892bd78071937e83058af143bacf339c11e54；release/PixelBVR_v0.23_windows_x64.zip 覆盖为 38,898,876 bytes，SHA-256 726dcd327282a177d9ca72a441681a3a701431fafbd37d2842d8dcc3cba9040c；白名单/解压 headless 通过、无 config_errors；release 说明与 SHA 文件同步。Android 私测 builds/android/PixelBVR_android_v0.23.0_private_debug.apk 29,078,504 bytes，SHA-256 73a4985b0eea456f622d6fe422f79d87acaa62459db5df838a32052c31ebe940，versionName 0.23.0/code4，v2/v3 签名与包内容校验通过；未写入 release/、未发布，仅通过 QQ 私发；旧 Android v0.2.1 保留。未提交/推送。
+
+- 新雷达多来源 RWR（2026-12-29，RADAR TEST）：新增 radar_rwr_hud.gd；每敌方雷达发现我方→独立呼吸白环，该敌雷达锁我为四级→对应环常亮，其余呼吸；白环半角 10°，环可重叠，全向显示；红色导弹告警沿用旧形状/顺序不变，新白环音效未接。MatchController 为三架 RADAR TEST 靶机各挂敌方测试 RadarSystem（不接收输入、只追踪玩家、跟踪2s升二级后自动锁四级）；radar_system.gd 增 player_path/accept_input/auto_lock_when_tracked；death_menu 隐藏新节点。radar_rwr_test.gd ALL PASS（3源独立呼吸/方位、转向仍显示、四级全常亮、1s容忍保留后消失、重回一级呼吸）；预览 radar_rwr_multi_breathing_preview、radar_rwr_mixed_preview；design/radar_system.md 更新；全回归通过；未重打包/未提交。
+
+- 删除飞机告警响应半角参数（2026-12-29）：三份 aircraft.json 删除整个 rwr 块（仅 enemy_tracking_warning_half_angle_deg）；FlightController 移除导出/读取；旧 RwrHud 与 EnemyAI 白色告警改为全向，不再按机头夹角筛选；ConfigEditor、ui.json 英文词条、config README、design/config_design、combat_design_notes、radar_system 更新；新多来源 RWR 保持全向。新增 warning_half_angle_removal_test.gd ALL PASS；全回归通过；未重导 APK/PC exe、未提交推送。
+
+- 官方 F-35A 机炮削弱（2026-12-29）：official/aircraft.json fire_rate_per_second 12→5、muzzle_speed_kmh 3600→3000；其它机炮参数不变；CannonManager/EnemyCannonManager 默认回退改 5/3000，EnemyAI 默认/回退炮口速度 3000；config_design/combat_design_notes 更新。本地 config 与 builds/windows/config 保留旧副本不动。新增 cannon_official_test.gd ALL PASS（官方值、运行时玩家/敌机官方选择加载 5/3000、heat_per_shot 6、2s/10发过热、3s满热冷却、AI提前量3000）；全回归通过；未重导 APK/PC exe、未提交推送。
+
+- 新雷达正式接入 Classic/Quickstart 玩家端（2026-12-29）：MatchController 正式单机挂玩家 RadarSystem、新 marks/readout、分级小地图、MissileManager 新雷达绑定；隐藏旧 LockHud/LockBearing；Touch Mode 正式 Classic 显示切/锁；旧 AI/RwrHud/TargetTracker/旧 radar_locked 保留（AI 尚不知道新雷达等级）；RadarReadoutHud 死亡不绘制、DeathMenu 隐藏新节点。AI VS AI 暂留旧雷达（待第3点）；LAN/本地PvP 暂留旧雷达（待第4点）。design/radar_system/README.txt 更新。新增 formal_radar_test.gd ALL PASS；预览 formal_radar_classic_preview.png；全回归通过；未重导 APK/PC exe、未提交推送。
+
+- 全范围近炸+AI新雷达+正式RWR+大搜索半角A（2026-12-29）：大角度真实相对方位全向（radar_large_angle_test ALL PASS）。missile.gd 对 World 所有存活飞机（含非绑定/发射者）近炸同帧全毁并结束；发射者飞出近炸半径后武装，折返可自毁（missile_fuse_test ALL PASS）。EnemyAI 自建 AIRadarSystem_*（1/2/4级，2s跟踪→四级锁，AI导弹绑定新雷达数据链），AI白告警扫描其它RadarSystem四级锁；AI VS AI 双方AI新雷达；多目标AI主体仍待。正式Classic改挂 RadarRwrHud（敌方AI雷达为源，隐藏旧RwrHud）。ai_new_radar_test ALL PASS；全回归通过；未重导APK/PC exe、未提交推送。
+
+- AI 控距脱锁修复（2026-12-29）：控距时即便目标出雷达锥脱锁仍背向拉开到 pref_high 才结束；首次交战 _engaged_once 保持 MISSILE_ATTACK，不再因临时脱锁切 SEARCH；回头重捕获后仍四级锁定。新增 ai_distance_keep_test.gd ALL PASS；AI_SMOKE/AI_NEW_RADAR/FORMAL_RADAR 通过；未重打包、未提交。
+
+- 多目标 AI 第一步（2026-12-29）：AI 雷达全目标名册，最近二级优先/否则最近一级选择焦点；永久记住曾达二级目标机型；导弹有效弹按绑定目标逐目标统计（_effective_missile_count_for），发射/控距用当前目标计数；新增 ai_multi_target_test.gd ALL PASS（两目标跟踪、选近、锁四级、机型记忆、弹绑定与有效弹归属）。AI_SMOKE/AI_NEW_RADAR/AI_DISTANCE_KEEP/FORMAL_RADAR 通过。待后续：每目标1枚上限、多目标侧飞、多敌格斗额度、防御归属、换锁滞回、搜索/IFF。未重打包、未提交。
+
+- 多目标AI侧飞+4目标上限（2026-12-29）：compute_side_fly_plan 取 active 非GHOST level>=2 最近最多4个；距离前缀逐个入集合求最小覆盖弧，W/2+5°>半角即停不跳选；偏移min(半角-5°-W/2,90°)；_tick_attack 侧飞用该计划，失败回退单目标。新增 ai_side_fly_plan_test.gd ALL PASS；AI 回归全过。仍待每目标1枚、多敌格斗、防御归属、换锁滞回、搜索/IFF。未重打包、未提交。
+
+- 经典回滚旧雷达+旧AI，新机制移入 Debug → NEW CLASSIC（2026-12-29）：GameConfig.new_mechanics_classic_mode 默认 false，Classic/Quickstart/AI VS AI/RADAR TEST/LAN/PVP 启动清零；EnemyAI._use_new_ai 分支恢复旧传感器/告警/旧雷达，MatchController 仅实验标志挂新玩家雷达/AI 新雷达/新 RWR。Debug 新增 NEW CLASSIC 按钮与 _start_new_mechanics_classic；经典 1v1 随机出生结算保留，仅作测试不默认。新增 classic_rollback_test.gd ALL PASS；旧 AI_SMOKE、实验模式 AI/雷达及 UI/PVP/Android 等回归通过；预览 debug_new_classic_preview.png；未重打包、未提交。
+
+- 多目标AI每目标1枚有效弹（2026-12-29）：实验AI effective_goal=1（旧Classic仍2）；按绑定目标有效弹达标即不再补射同目标；AI/回滚回归全过；未重打包未提交。
+
+- 多敌格斗与防御归属（2026-12-29，实验模式）：≤3km 多敌选提前量夹角最小；同场每敌最多1枚格斗弹，重入视距重置额度，额度用完转机炮；丢失30s且导弹不紧张退出格斗。告警亮起时按最近已知敌机/GHOST 来源、记忆机型计算各自逃逸标准，未知→三九。旧Classic不变。AI/回滚回归全过；待换锁滞回/搜索提示/IFF。未重打包未提交。
+
+- 多目标AI定稿规则实装第一批（2026-12-29）：4km换锁滞回；焦点目标死亡自动选最近存活继续（_ensure_alive_focus）；正对弧平局选转向更小半圆。AI回归全过。未做：侧飞2s重选/集合侧边锁存、多告警各自T_safe退出、格斗多敌最后离开搜索完善、同距serial平局。未重打包未提交。
+
+- 多目标AI定稿规则实装第二批（2026-12-29）：空闲侧飞2s重选；发射资格即时重评/全不合格回侧飞；侧飞集合/侧边A锁存（allowed_ids）；反向逃逸多告警各自T_safe。回归全过。仍保留原逻辑：三九多告警T_safe、最后离开目标显式记录、serial同距平局。未重打包未提交。

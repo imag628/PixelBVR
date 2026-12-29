@@ -15,12 +15,12 @@ const HEAT_EPSILON := 0.0001
 const FIRE_TIMER_EPSILON := 0.00001
 const DISTANCE_EPSILON := 0.0001
 
-var fire_rate_per_second: float = 12.0
+var fire_rate_per_second: float = 5.0
 var max_ammo: int = 100
 var burst_duration_seconds: float = 2.0
 var full_cool_seconds: float = 3.0
 var reload_seconds: float = 10.0
-var muzzle_speed_kmh: float = 3600.0
+var muzzle_speed_kmh: float = 3000.0
 var bullet_lifetime_seconds: float = 2.5
 var heat_capacity: float = 60.0
 var heat_per_shot: float = 2.5

@@ -52,6 +52,7 @@ const BUTTON_PIXEL_SCALE := 8.0
 ## Left-side readouts remain behind the same dim mask too.
 const BATTLE_HUD_NAMES := [
 	"LockHud",
+	"RadarReadoutHud",
 	"GLoadReadout",
 	"StallWarning",
 	"BoundaryWarningHud",
@@ -60,7 +61,7 @@ const BATTLE_HUD_NAMES := [
 ]
 const WORLD_ROOT_PATH := "BattleView/BattleViewport/World"
 ## Every aircraft-attached marker disappears together with the explosion.
-const WORLD_MARKER_NAMES := ["RadarRangeIndicator", "RwrHud", "CannonReticleHud", "LockBearing"]
+const WORLD_MARKER_NAMES := ["RadarRangeIndicator", "RwrHud", "RadarRwrHud", "RadarMarksWorld", "CannonReticleHud", "LockBearing"]
 
 @export var player_path: NodePath
 @export var death_delay_seconds: float = 1.0

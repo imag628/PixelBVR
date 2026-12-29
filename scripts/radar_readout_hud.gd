@@ -1,6 +1,7 @@
 extends Control
 
-## Screen-space text for the new player radar (RADAR TEST only).
+## Screen-space text for the new player radar (RADAR TEST and formal
+## Classic/Quickstart single-player).
 ##
 ## No active fourth -> show current cursor (level 3) distance only.
 ## Active fourth -> show its distance regardless of cursor position.
@@ -33,7 +34,7 @@ func _process(_delta: float) -> void:
 
 
 func _draw() -> void:
-	if _player == null or _radar_system == null:
+	if _player == null or _radar_system == null or not is_instance_valid(_player) or not bool(_player.get("alive")):
 		return
 	var snapshot: Dictionary = _radar_system.call("get_display_snapshot")
 	if not bool(snapshot.get("visible", false)):

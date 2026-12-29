@@ -61,11 +61,6 @@ signal cannon_hit_taken(hit_position: Vector2)
 ## given speed with no throttle/steering/AI input. Zero keeps normal flight.
 @export var straight_cruise_speed_kmh: float = 0.0
 
-@export_group("RWR")
-## Aircraft-specific white enemy-tracking warning response half-angle around
-## the nose (degrees, 0..180). No distance gate is applied.
-@export var enemy_tracking_warning_half_angle_deg: float = 90.0
-
 @export_group("Stall")
 ## Deep-stall threshold: below this speed lift capability collapses steeply.
 ## The old linear stall-authority mechanism has been removed.
@@ -184,10 +179,6 @@ func _apply_aircraft_config() -> void:
 	var radar := get_node_or_null("Radar")
 	if radar != null and radar.has_method("apply_config"):
 		radar.call("apply_config", aircraft.get("radar", {}))
-	var rwr: Dictionary = aircraft.get("rwr", {})
-	enemy_tracking_warning_half_angle_deg = clampf(float(rwr.get("enemy_tracking_warning_half_angle_deg", enemy_tracking_warning_half_angle_deg)), 0.0, 180.0)
-
-
 func _apply_aircraft_visual(visual: Dictionary) -> void:
 	var body := get_node_or_null("Visual/Body") as Sprite2D
 	if body != null:

@@ -20,6 +20,9 @@ static var ai_vs_ai_mode: bool = false
 ## Debug -> RADAR TEST: player (left) versus three straight-cruise, no-AI
 ## enemies on the right. Session-only; normal starts clear it.
 static var radar_test_mode: bool = false
+## Debug -> NEW CLASSIC 1V1 (experimental): Classic 1v1 rules with the new
+## player radar and new AI. Session-only; every other start clears it.
+static var new_mechanics_classic_mode: bool = false
 
 ## Aircraft and missile definitions come from user-editable JSON files in the
 ## game directory: <game dir>/config/aircraft.json and missiles.json.

@@ -66,7 +66,6 @@ aircraft.json
 - cannon.muzzle_speed_kmh：炮口速度；cannon.bullet_lifetime_seconds：子弹寿命。
 - defense.cannon_max_hits：被机炮命中的最大次数（耐久）；defense.cannon_reset_seconds：未再受伤时重置间隔。
 - radar.search_range_km / radar.search_half_angle_deg：雷达搜索距离与半角。
-- rwr.enemy_tracking_warning_half_angle_deg：敌方跟踪告警触发半角。
 - countermeasures.chaff_charges：每轮箔条发数；chaff_replenish_seconds：自动补充间隔（秒，0 可关闭补充）。
 
 missiles.json

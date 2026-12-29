@@ -760,7 +760,11 @@ func _enter_debug_page() -> void:
 	if not GameSettings.debug_mode:
 		return
 	_page = Page.DEBUG
-	_debug_focus = 0 if _debug_selected_mode == "ai_vs_ai" else 1
+	_debug_focus = 0
+	if _debug_selected_mode == "radar_test":
+		_debug_focus = 1
+	elif _debug_selected_mode == "new_classic_1v1":
+		_debug_focus = 8
 	_debug_left_difficulty_index = clampi(_debug_left_difficulty_index, 0, DIFFICULTIES.size() - 1)
 	_debug_right_difficulty_index = clampi(_debug_right_difficulty_index, 0, DIFFICULTIES.size() - 1)
 	queue_redraw()
@@ -1551,11 +1555,15 @@ func _gui_input_config(event: InputEvent) -> void:
 
 
 func _debug_ai_rect() -> Rect2:
-	return Rect2(440.0, 496.0, 760.0, 96.0)
+	return Rect2(440.0, 456.0, 760.0, 104.0)
+
+
+func _debug_new_classic_rect() -> Rect2:
+	return Rect2(440.0, 572.0, 760.0, 104.0)
 
 
 func _debug_radar_rect() -> Rect2:
-	return Rect2(440.0, 660.0, 760.0, 96.0)
+	return Rect2(440.0, 688.0, 760.0, 104.0)
 
 
 func _debug_back_rect() -> Rect2:
@@ -1591,21 +1599,29 @@ func _debug_is_radar_mode() -> bool:
 func _debug_slot_disabled(slot: int) -> bool:
 	# RADAR TEST targets have no AI, so difficulty is not applicable and its
 	# rows are hidden. Keep the historical slot numbers for AI VS AI.
-	return _debug_is_radar_mode() and (slot == 3 or slot == 5)
+	if _debug_is_radar_mode():
+		return slot == 3 or slot == 5
+	if _debug_selected_mode == "new_classic_1v1":
+		# The left side is the human player; only the right-side enemy AI has a
+		# difficulty choice.
+		return slot == 3
+	return false
 
 
 func _debug_move_focus(step: int) -> void:
 	var slot := _debug_focus
-	for _i in range(8):
-		slot = posmod(slot + step, 8)
+	for _i in range(10):
+		slot = posmod(slot + step, 9)
 		if not _debug_slot_disabled(slot):
 			_debug_focus = slot
 			return
 
 
 func _debug_clamp_focus() -> void:
-	if _debug_is_radar_mode() and (_debug_focus == 3 or _debug_focus == 5):
-		_debug_focus = 2 if _debug_focus == 3 else 4
+	if _debug_focus == 3 and _debug_slot_disabled(3):
+		_debug_focus = 2
+	elif _debug_focus == 5 and _debug_slot_disabled(5):
+		_debug_focus = 4
 
 
 func _debug_slot_at(position: Vector2) -> int:
@@ -1613,13 +1629,15 @@ func _debug_slot_at(position: Vector2) -> int:
 		return 0
 	if _debug_radar_rect().has_point(position):
 		return 1
+	if _debug_new_classic_rect().has_point(position):
+		return 8
 	if _debug_aircraft_rect(0).has_point(position):
 		return 2
-	if not _debug_is_radar_mode() and _debug_difficulty_rect(0).has_point(position):
+	if not _debug_slot_disabled(3) and _debug_difficulty_rect(0).has_point(position):
 		return 3
 	if _debug_aircraft_rect(1).has_point(position):
 		return 4
-	if not _debug_is_radar_mode() and _debug_difficulty_rect(1).has_point(position):
+	if not _debug_slot_disabled(5) and _debug_difficulty_rect(1).has_point(position):
 		return 5
 	if _solo_start_rect().has_point(position):
 		return 6
@@ -1630,7 +1648,7 @@ func _debug_slot_at(position: Vector2) -> int:
 
 func _debug_adjust(focus: int, direction: int) -> void:
 	if focus == 3 or focus == 5:
-		if _debug_is_radar_mode():
+		if _debug_slot_disabled(focus):
 			return
 		if focus == 3:
 			_debug_left_difficulty_index = posmod(_debug_left_difficulty_index + direction, DIFFICULTIES.size())
@@ -1665,8 +1683,10 @@ func _gui_input_debug(event: InputEvent) -> void:
 				_play_menu_click()
 		elif hit == 6 or hit == 7:
 			_debug_activate()
-		elif hit == 0 or hit == 1:
+		elif hit == 0 or hit == 1 or hit == 8:
 			_debug_selected_mode = "ai_vs_ai" if hit == 0 else "radar_test"
+			if hit == 8:
+				_debug_selected_mode = "new_classic_1v1"
 			_debug_clamp_focus()
 			_play_menu_click()
 			queue_redraw()
@@ -1688,6 +1708,12 @@ func _debug_activate() -> void:
 			_debug_focus = 2
 			_debug_clamp_focus()
 			queue_redraw()
+		8:
+			_play_menu_click()
+			_debug_selected_mode = "new_classic_1v1"
+			_debug_focus = 2
+			_debug_clamp_focus()
+			queue_redraw()
 		2, 4:
 			_play_menu_click()
 			_open_solo_aircraft_picker(0 if _debug_focus == 2 else 1, 1)
@@ -1695,7 +1721,9 @@ func _debug_activate() -> void:
 			_debug_adjust(_debug_focus, 1)
 		6:
 			_play_menu_click()
-			if _debug_selected_mode == "radar_test":
+			if _debug_selected_mode == "new_classic_1v1":
+				_start_new_mechanics_classic()
+			elif _debug_selected_mode == "radar_test":
 				_start_radar_test()
 			else:
 				_start_ai_vs_ai()
@@ -1881,6 +1909,7 @@ func _start_battle() -> void:
 	_play_menu_click()
 	GameConfig.ai_vs_ai_mode = false
 	GameConfig.radar_test_mode = false
+	GameConfig.new_mechanics_classic_mode = false
 	_begin_battle(_difficulty_index)
 
 
@@ -1909,6 +1938,7 @@ func _start_quickstart() -> void:
 		return
 	GameConfig.ai_vs_ai_mode = false
 	GameConfig.radar_test_mode = false
+	GameConfig.new_mechanics_classic_mode = false
 	_pick_random_aircraft_ids()
 	_difficulty_index = clampi(GameSettings.last_classic_1v1_difficulty_index, 0, DIFFICULTIES.size() - 1)
 	_begin_battle(_difficulty_index)
@@ -1923,6 +1953,7 @@ func _start_ai_vs_ai() -> void:
 		return
 	GameConfig.ai_vs_ai_mode = true
 	GameConfig.radar_test_mode = false
+	GameConfig.new_mechanics_classic_mode = false
 	GameConfig.selected_player_aircraft_id = _debug_left_aircraft_id
 	GameConfig.selected_ai_aircraft_id = _debug_right_aircraft_id
 	GameConfig.selected_player_aircraft_official = _debug_left_aircraft_official
@@ -1939,6 +1970,24 @@ func _start_radar_test() -> void:
 		return
 	GameConfig.ai_vs_ai_mode = false
 	GameConfig.radar_test_mode = true
+	GameConfig.new_mechanics_classic_mode = false
+	GameConfig.selected_player_aircraft_id = _debug_left_aircraft_id
+	GameConfig.selected_ai_aircraft_id = _debug_right_aircraft_id
+	GameConfig.selected_player_aircraft_official = _debug_left_aircraft_official
+	GameConfig.selected_ai_aircraft_official = _debug_right_aircraft_official
+	GameConfig.selected_player_ai_difficulty_index = clampi(_debug_left_difficulty_index, 0, 3)
+	_begin_battle(clampi(_debug_right_difficulty_index, 0, 3), false)
+
+
+func _start_new_mechanics_classic() -> void:
+	## Debug -> NEW CLASSIC: Classic 1v1 (human player left, enemy AI right,
+	## classic spawn/settlement) with the experimental new radar + new AI.
+	## Session-only; never the default formal mode until testing is approved.
+	if _battle_start_pending:
+		return
+	GameConfig.ai_vs_ai_mode = false
+	GameConfig.radar_test_mode = false
+	GameConfig.new_mechanics_classic_mode = true
 	GameConfig.selected_player_aircraft_id = _debug_left_aircraft_id
 	GameConfig.selected_ai_aircraft_id = _debug_right_aircraft_id
 	GameConfig.selected_player_aircraft_official = _debug_left_aircraft_official
@@ -2405,22 +2454,24 @@ func _draw_debug_page() -> void:
 	# sizes (pixel_scale 8 -> 64px font, cap height 48px; scale 4 -> 24px cap).
 	_draw_text("DEBUG", Vector2(485.0, 410.0), 8.0, white)
 	if _debug_focus == 0:
-		_draw_text(">", Vector2(465.0, 510.0), 8.0, white)
-	_draw_text("AI VS AI", Vector2(535.0, 510.0), 8.0, white if (_debug_focus == 0 or _debug_selected_mode == "ai_vs_ai") else light)
-	_draw_text("AI CONTROLS BOTH SIDES", Vector2(535.0, 582.0), 4.0, dim)
-	_draw_text("CLASSIC 1V1 SPECTATE", Vector2(535.0, 622.0), 4.0, dim)
+		_draw_text(">", Vector2(465.0, 470.0), 8.0, white)
+	_draw_text("AI VS AI", Vector2(535.0, 470.0), 8.0, white if (_debug_focus == 0 or _debug_selected_mode == "ai_vs_ai") else light)
+	_draw_text("AI CONTROLS BOTH SIDES", Vector2(535.0, 532.0), 4.0, dim)
+	if _debug_focus == 8:
+		_draw_text(">", Vector2(465.0, 586.0), 8.0, white)
+	_draw_text("NEW CLASSIC", Vector2(535.0, 586.0), 8.0, white if (_debug_focus == 8 or _debug_selected_mode == "new_classic_1v1") else light)
+	_draw_text("NEW RADAR + AI · 1V1 TEST", Vector2(535.0, 648.0), 4.0, dim)
 	if _debug_focus == 1:
-		_draw_text(">", Vector2(465.0, 676.0), 8.0, white)
-	_draw_text("RADAR TEST", Vector2(535.0, 676.0), 8.0, white if (_debug_focus == 1 or _debug_selected_mode == "radar_test") else light)
-	_draw_text("PLAYER LEFT · 3 CRUISE TARGETS", Vector2(535.0, 748.0), 4.0, dim)
-	var radar_hint := "NEW RADAR · TAP CYCLE / LOCK" if _is_android_early_layout() else "NEW RADAR · Q CYCLE / X LOCK"
-	_draw_text(radar_hint, Vector2(535.0, 788.0), 4.0, dim)
+		_draw_text(">", Vector2(465.0, 702.0), 8.0, white)
+	_draw_text("RADAR TEST", Vector2(535.0, 702.0), 8.0, white if (_debug_focus == 1 or _debug_selected_mode == "radar_test") else light)
+	_draw_text("PLAYER · 3 TARGETS · Q/X LOCK", Vector2(535.0, 764.0), 4.0, dim)
 	if _debug_focus == 7:
 		_draw_text(">", Vector2(465.0, 870.0), 8.0, white)
 	_draw_text("BACK", Vector2(535.0, 870.0), 8.0, white if _debug_focus == 7 else light)
 	# Divider between the debug-mode list and the two-side options panel.
 	draw_line(Vector2(1190.0, 430.0), Vector2(1190.0, 954.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
 	var radar_mode := _debug_selected_mode == "radar_test"
+	var new_classic_mode := _debug_selected_mode == "new_classic_1v1"
 	for side in range(2):
 		var col_x := _debug_col_x(side)
 		var aircraft_focus := 2 if side == 0 else 4
@@ -2428,6 +2479,8 @@ func _draw_debug_page() -> void:
 		var side_title := "LEFT AI" if side == 0 else "RIGHT AI"
 		if radar_mode:
 			side_title = "PLAYER" if side == 0 else "TARGETS x3"
+		elif new_classic_mode:
+			side_title = "PLAYER" if side == 0 else "ENEMY AI"
 		_draw_text(side_title, Vector2(col_x, 470.0), 7.0, white)
 		_draw_text("AIRCRAFT", Vector2(col_x, 545.0), 4.0, heading_color)
 		var aircraft_rect := _debug_aircraft_rect(side)
@@ -2445,7 +2498,7 @@ func _draw_debug_page() -> void:
 		var aircraft_hint_scale := 2.5
 		var aircraft_hint_x := aircraft_rect.end.x - 22.0 - UiFont.text_width(aircraft_hint, aircraft_hint_scale)
 		UiFont.draw_top_left(self, aircraft_hint, Vector2(aircraft_hint_x, aircraft_rect.position.y + (aircraft_rect.size.y - UiFont.pixel_height(aircraft_hint_scale)) * 0.5), aircraft_hint_scale, light if aircraft_focused else dim)
-		if not radar_mode:
+		if not _debug_slot_disabled(difficulty_focus):
 			_draw_text("DIFFICULTY", Vector2(col_x, 675.0), 4.0, heading_color)
 			var difficulty_rect := _debug_difficulty_rect(side)
 			var difficulty_focus_color := white if _debug_focus == difficulty_focus else light

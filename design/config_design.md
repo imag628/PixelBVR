@@ -80,20 +80,17 @@
         "cannon_reset_seconds": 5.0
       },
       "cannon": {
-        "fire_rate_per_second": 12.0,
+        "fire_rate_per_second": 5.0,
         "max_ammo": 100,
         "burst_duration_seconds": 2.0,
         "full_cool_seconds": 3.0,
         "reload_seconds": 10.0,
-        "muzzle_speed_kmh": 3600.0,
+        "muzzle_speed_kmh": 3000.0,
         "bullet_lifetime_seconds": 2.5
       },
       "radar": {
         "search_range_km": 40.0,
         "search_half_angle_deg": 60.0
-      },
-      "rwr": {
-        "enemy_tracking_warning_half_angle_deg": 90.0
       },
       "countermeasures": {
         "chaff_charges": 20,
@@ -113,12 +110,11 @@
 - `cannon.*`：机炮参数属于机体；温度只保留两个直观时间：
   - `burst_duration_seconds`：从 0 热开始**连续开火到过热的承受时长**（秒）。等价算法：每发升温 = 1 /（承受时长 × 射速）；连续开火满该时长即过热。
   - `full_cool_seconds`：从**满热自然冷却到 0**的时间（秒）。等价算法：每秒散热 = 1 / 满热冷却时长。
-  - 当前旧参数换算：`heat_capacity=60`、`heat_per_shot=2.5`、`cooling_per_second=20`、`fire_rate=12` ⇒ 连发承受时长 = 60/(2.5×12)=**2.0秒**；满热冷却时长 = 60/20=**3.0秒**。
+  - 当前官方 F-35A 数据（2026-12-29 机炮削弱）：`fire_rate_per_second=5` 发/秒、`muzzle_speed_kmh=3000` km/h；配合 `burst_duration_seconds=2`、`full_cool_seconds=3`，内部 `heat_capacity=60` 下 `heat_per_shot=60/(2×5)=6`、`cooling_per_second=20`（连发 **2.0 秒 / 10 发**过热，满热冷却 **3.0 秒**）；备弹 100、装填 10 秒、子弹寿命 2.5 秒保持不变。玩家本地 `config/aircraft.json` 中的旧数值属于可编辑副本，不随官方预设改动。
   - `reload_seconds=10` 仍是过热/打空后的自动装填时间，不属于温度简化两项；装填期间继续按满热冷却速度散热。
 - `radar.*`：只保留机载雷达距离与半角；容忍、GHOST 不在飞机 JSON。`search_half_angle_deg` 可配置范围为 **1～180°**（超过90°允许，180°即全向）；`Radar.apply_config()` 夹在1～180，超出上限200会被夹为180。雷达边界虚线、小地图扇区都实时读取该值；小地图大角度用显式折线沿扫描方向绘制到180°。`search_range_km` 只改真实雷达距离/小地图半径，不改变屏幕空间两条固定160px虚线的长度。
-- `rwr.enemy_tracking_warning_half_angle_deg`：本机白色敌跟踪告警的响应半角（围绕机头，0～180°，当前90°即原先前半球；超过90°后方也响应，180°全部方位）。**只限角度、不限距离**，没有距离门槛；加载到 `FlightController.enemy_tracking_warning_half_angle_deg`，`RwrHud._should_show_warning()` 用 `forward.dot(to_enemy) >= cos(deg_to_rad(half_angle))` 判断。只影响白色敌机雷达告警，不影响红色导弹告警或敌机自身锁定。
 - `countermeasures.chaff_charges`：本机箔条最大携带量（当前20）；`countermeasures.chaff_replenish_seconds`：自动补充间隔（当前6.0秒，每满一个间隔自动+1发，不超过最大携带量；填 **0 表示不自动补充**，用完即尽）。释放冷却0.5秒与箔条云行为仍是全局规则，不写入。
-- 已从上一版飞机结构删除：`throttle_rate_percent_s`、`hit_radius_km`、`boundary_limit_seconds`、`heat_capacity`、`heat_per_shot`、`cooling_per_second`、`muzzle_offset_world_px`、`lock_tolerance_seconds`、`ghost_fade_seconds`、`chaff_cooldown_seconds`、`spawn_defaults`。
+- 已从上一版飞机结构删除：`throttle_rate_percent_s`、`hit_radius_km`、`boundary_limit_seconds`、`heat_capacity`、`heat_per_shot`、`cooling_per_second`、`muzzle_offset_world_px`、`lock_tolerance_seconds`、`ghost_fade_seconds`、`chaff_cooldown_seconds`、`spawn_defaults`；以及 2026-12-29 删除的整个 `rwr` 块 / `rwr.enemy_tracking_warning_half_angle_deg`（白色告警响应半角）。旧 `RwrHud` 与 `EnemyAI` 的白环/告警改为全向，不再读取此飞机参数。
 
 ## 3. 导弹 JSON 定稿结构（当前标准主动雷达导弹）
 

@@ -19,6 +19,7 @@ const DEBUG_VIEW_SCRIPT := preload("res://scripts/debug_view_controller.gd")
 const RADAR_SYSTEM_SCRIPT := preload("res://scripts/radar_system.gd")
 const RADAR_MARKS_SCRIPT := preload("res://scripts/radar_marks_world.gd")
 const RADAR_READOUT_SCRIPT := preload("res://scripts/radar_readout_hud.gd")
+const RADAR_RWR_SCRIPT := preload("res://scripts/radar_rwr_hud.gd")
 ## Debug -> RADAR TEST fixed layout (world kilometres, accepted by the user).
 const RADAR_TEST_PLAYER_KM := Vector2(20.0, 50.0)
 const RADAR_TEST_ENEMY_KM: Array[Vector2] = [
@@ -45,6 +46,7 @@ var _mouse_touch_held: bool = false
 var _touch_controls: Control
 var _extra_enemies: Array[Node2D] = []
 var _new_radar_system: Node
+var _enemy_radar_systems: Array[Node] = []
 
 
 func _enter_tree() -> void:
@@ -131,6 +133,8 @@ func _ready() -> void:
 		add_child(lan_battle)
 	if _is_radar_test_mode():
 		_setup_radar_test_runtime()
+	elif _should_use_formal_new_player_radar():
+		_setup_formal_new_player_radar_runtime()
 	if settlement_enabled and not _is_ai_vs_ai_mode() and not _is_radar_test_mode():
 		var result_controller: Node = load("res://scripts/match_result_controller.gd").new()
 		result_controller.name = "MatchResultController"
@@ -172,6 +176,25 @@ func _setup_debug_view() -> void:
 
 func _is_radar_test_mode() -> bool:
 	return bool(GameConfig.radar_test_mode)
+
+
+func _should_use_formal_new_player_radar() -> bool:
+	## Only Debug -> NEW CLASSIC 1V1 uses the experimental new player radar.
+	## Normal Classic / Quickstart are restored to the legacy radar + AI.
+	## AI VS AI / LAN / local PvP also stay on the legacy radar.
+	if not bool(GameConfig.new_mechanics_classic_mode):
+		return false
+	if _is_radar_test_mode():
+		return false
+	if LanNetwork.match_active():
+		return false
+	if has_meta("pvp_shared_world"):
+		return false
+	if _is_ai_vs_ai_mode():
+		return false
+	if _player == null or not is_instance_valid(_player):
+		return false
+	return not bool(_player.get("ai_controlled"))
 
 
 func _km_position(km: Vector2) -> Vector2:
@@ -237,25 +260,26 @@ func _setup_radar_test_runtime() -> void:
 		clone.set("speed_kmh", RADAR_TEST_CRUISE_KMH)
 		_extra_enemies.append(clone)
 
-	_new_radar_system = RADAR_SYSTEM_SCRIPT.new()
-	_new_radar_system.name = "RadarSystem"
-	world.add_child(_new_radar_system)
 	var targets: Array = [base_enemy]
 	targets.append_array(_extra_enemies)
-	_new_radar_system.call("set_targets", targets)
-	var missile_manager := world.get_node_or_null("MissileManager")
-	if missile_manager != null and missile_manager.has_method("use_new_radar"):
-		missile_manager.call("use_new_radar", _new_radar_system)
-
+	_mount_player_new_radar(targets)
+	_enemy_radar_systems = []
+	var rwr_sources: Array = []
+	for index in range(targets.size()):
+		var enemy := targets[index] as Node2D
+		if enemy == null:
+			continue
+		var enemy_radar := RADAR_SYSTEM_SCRIPT.new()
+		enemy_radar.name = "EnemyRadarSystem%d" % (index + 1)
+		enemy_radar.set("player_path", NodePath("../" + str(enemy.name)))
+		enemy_radar.set("accept_input", false)
+		enemy_radar.set("auto_lock_when_tracked", true)
+		world.add_child(enemy_radar)
+		enemy_radar.call("set_targets", [_player])
+		_enemy_radar_systems.append(enemy_radar)
+		rwr_sources.append({"radar": enemy_radar, "emitter": enemy})
 	# The legacy single-target lock HUD/RWR would show stale 1v1 data here.
-	var old_lock_bearing := world.get_node_or_null("LockBearing") as CanvasItem
-	if old_lock_bearing != null:
-		old_lock_bearing.visible = false
-		old_lock_bearing.set_process(false)
-	var old_lock_hud := get_node_or_null("LockHud") as CanvasItem
-	if old_lock_hud != null:
-		old_lock_hud.visible = false
-		old_lock_hud.set_process(false)
+	_hide_legacy_player_lock_hud()
 	var old_rwr := world.get_node_or_null("RwrHud") as CanvasItem
 	if old_rwr != null:
 		old_rwr.visible = false
@@ -264,17 +288,91 @@ func _setup_radar_test_runtime() -> void:
 	if old_enemy_missile_readout != null:
 		old_enemy_missile_readout.visible = false
 		old_enemy_missile_readout.set_process(false)
+	_mount_new_radar_visuals(rwr_sources, true)
+
+
+func _setup_formal_new_player_radar_runtime() -> void:
+	## Classic / Quickstart: first formal modes with the new player-facing
+	## multi-target radar. The enemy AI, enemy weapons and enemy radar keep the
+	## legacy interfaces (AI new-radar work is item 3).
+	var world := get_node_or_null("BattleView/BattleViewport/World")
+	if world == null or _player == null:
+		return
+	var enemy := world.get_node_or_null("EnemyFighter") as Node2D
+	if enemy == null:
+		return
+	var targets: Array = [enemy]
+	targets.append_array(_extra_enemies)
+	var rwr_sources: Array = []
+	for raw_enemy in targets:
+		var enemy_aircraft := raw_enemy as Node2D
+		if enemy_aircraft == null:
+			continue
+		var ai: Node = enemy_aircraft.get("ai_controller")
+		if ai == null or not is_instance_valid(ai):
+			continue
+		var ai_radar = ai.get("_new_radar")
+		if ai_radar != null and is_instance_valid(ai_radar):
+			rwr_sources.append({"radar": ai_radar, "emitter": enemy_aircraft})
+	_mount_player_new_radar(targets)
+	_hide_legacy_player_lock_hud()
+	if not rwr_sources.is_empty():
+		var old_rwr := world.get_node_or_null("RwrHud") as CanvasItem
+		if old_rwr != null:
+			old_rwr.visible = false
+			old_rwr.set_process(false)
+	# Multi-source RWR uses the enemy AI's new radar snapshots. Fall back to the
+	# legacy RwrHud only if no enemy new-radar source exists.
+	_mount_new_radar_visuals(rwr_sources, not rwr_sources.is_empty())
+
+
+func _mount_player_new_radar(targets: Array) -> void:
+	var world := get_node_or_null("BattleView/BattleViewport/World")
+	if world == null or _player == null:
+		return
+	_new_radar_system = RADAR_SYSTEM_SCRIPT.new()
+	_new_radar_system.name = "RadarSystem"
+	world.add_child(_new_radar_system)
+	_new_radar_system.call("set_targets", targets)
+	var missile_manager := world.get_node_or_null("MissileManager")
+	if missile_manager != null and missile_manager.has_method("use_new_radar"):
+		missile_manager.call("use_new_radar", _new_radar_system)
 	var minimap := get_node_or_null("Minimap")
 	if minimap != null and minimap.has_method("set_graded_radar"):
 		minimap.call("set_graded_radar", _new_radar_system)
 
+
+func _hide_legacy_player_lock_hud() -> void:
+	var world := get_node_or_null("BattleView/BattleViewport/World")
+	if world != null:
+		var old_lock_bearing := world.get_node_or_null("LockBearing") as CanvasItem
+		if old_lock_bearing != null:
+			old_lock_bearing.visible = false
+			old_lock_bearing.set_process(false)
+	var old_lock_hud := get_node_or_null("LockHud") as CanvasItem
+	if old_lock_hud != null:
+		old_lock_hud.visible = false
+		old_lock_hud.set_process(false)
+
+
+func _mount_new_radar_visuals(rwr_sources: Array, mount_rwr: bool) -> void:
+	var world := get_node_or_null("BattleView/BattleViewport/World")
+	if world == null or _new_radar_system == null:
+		return
 	var marks := RADAR_MARKS_SCRIPT.new()
 	marks.name = "RadarMarksWorld"
 	marks.set("player_path", NodePath("../PlayerFighter"))
 	marks.set("radar_system_path", NodePath("../RadarSystem"))
 	marks.set("z_index", 10)
 	world.add_child(marks)
-
+	if mount_rwr:
+		var rwr := RADAR_RWR_SCRIPT.new()
+		rwr.name = "RadarRwrHud"
+		rwr.set("player_path", NodePath("../PlayerFighter"))
+		rwr.set("missile_manager_path", NodePath("../EnemyMissileManager"))
+		rwr.set("z_index", 10)
+		world.add_child(rwr)
+		rwr.call("set_sources", rwr_sources)
 	var readout := RADAR_READOUT_SCRIPT.new()
 	readout.name = "RadarReadoutHud"
 	readout.set("player_path", NodePath("../BattleView/BattleViewport/World/PlayerFighter"))

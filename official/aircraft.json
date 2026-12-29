@@ -31,20 +31,17 @@
         "cannon_reset_seconds": 5
       },
       "cannon": {
-        "fire_rate_per_second": 12,
+        "fire_rate_per_second": 5,
         "max_ammo": 100,
         "burst_duration_seconds": 2,
         "full_cool_seconds": 3,
         "reload_seconds": 10,
-        "muzzle_speed_kmh": 3600,
+        "muzzle_speed_kmh": 3000,
         "bullet_lifetime_seconds": 2.5
       },
       "radar": {
         "search_range_km": 40,
         "search_half_angle_deg": 60
-      },
-      "rwr": {
-        "enemy_tracking_warning_half_angle_deg": 90
       },
       "countermeasures": {
         "chaff_charges": 20,

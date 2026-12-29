@@ -34,6 +34,9 @@ var _has_last_launch: bool = false
 var _last_quality: float = 1.0
 var _missile_id: String = "aim_120d"
 var _ai_launch_cooldown: float = 0.0
+## Set by EnemyAI for new-radar AI launches: binds launched missiles to the
+## AI radar's tracked/fourth target instead of legacy FlightController lock.
+var _new_radar: Node
 
 
 func _ready() -> void:
@@ -63,6 +66,10 @@ func _fire_enemy_missile() -> bool:
 	return _launch_missile(false)
 
 
+func use_new_radar(radar: Node) -> void:
+	_new_radar = radar
+
+
 func _physics_process(delta: float) -> void:
 	if _ai_launch_cooldown > 0.0:
 		_ai_launch_cooldown = maxf(0.0, _ai_launch_cooldown - delta)
@@ -70,10 +77,10 @@ func _physics_process(delta: float) -> void:
 
 ## AI entry point: consumes one onboard missile, respects the global 1 s
 ## launch cooldown and creates a missile using the normal lock/datalink setup.
-func try_fire_ai() -> bool:
+func try_fire_ai(target_override: Node2D = null) -> bool:
 	if _ai_launch_cooldown > 0.0:
 		return false
-	if not _launch_missile(true):
+	if not _launch_missile(true, target_override):
 		return false
 	_ai_launch_cooldown = GameConfig.MISSILE_LAUNCH_COOLDOWN_SECONDS
 	return true
@@ -83,7 +90,7 @@ func get_ai_launch_cooldown_remaining() -> float:
 	return _ai_launch_cooldown
 
 
-func _launch_missile(consume_ammo: bool) -> bool:
+func _launch_missile(consume_ammo: bool, target_override: Node2D = null) -> bool:
 	if _enemy == null or _player == null or not is_instance_valid(_enemy):
 		return false
 	if not bool(_enemy.get("alive")):
@@ -96,10 +103,18 @@ func _launch_missile(consume_ammo: bool) -> bool:
 	var config := GameConfig.get_missile(_missile_id)
 	missile.apply_config(config)
 	var visual: Dictionary = config.get("visual", {})
+	var tracker: Node = _enemy
+	var target: Node2D = _player
+	if _new_radar != null and is_instance_valid(_new_radar):
+		tracker = _new_radar
+		if target_override != null and is_instance_valid(target_override):
+			target = target_override
+		else:
+			target = _new_radar.call("get_fourth_target") as Node2D
 	missile.setup(
 		_enemy,
-		_enemy,
-		_player,
+		tracker,
+		target,
 		_particle_field,
 		float(visual.get("trail_rate", trail_rate)),
 		_chaff_field
