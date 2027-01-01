@@ -2,7 +2,7 @@ extends Node2D
 
 ## Shared chaff field for player and AI countermeasures (design section 23).
 ## - Charges/replenish interval come from each aircraft's countermeasures JSON
-##   (current: 20 charges, +1 every 6 s, capped at max; interval 0 = no refill).
+##   (reload +1 per interval, capped at max; interval 0 = no refill).
 ##   0.5 s release cooldown and cloud lifetime/behavior stay global.
 ## - Each cloud is fixed in the world, grows from 0 km to 0.4 km radius and
 ##   fades linearly from full strength to zero over its lifetime.
@@ -32,6 +32,10 @@ signal chaff_deployed(owner_id: String, world_position: Vector2)
 
 var _player: Node2D
 var _enemy: Node2D
+## owner id -> aircraft. Legacy 1v1 uses "player"/"ai"; 5v5 registers each
+## wingman/enemy under its unit id (the human keeps the "player" key so the
+## existing readout/touch helpers continue to work unchanged).
+var _owners: Dictionary = {}
 var _remaining: Dictionary = {"player": 20, "ai": 20}
 var _max_charges: Dictionary = {"player": 20, "ai": 20}
 var _replenish_intervals: Dictionary = {"player": 0.0, "ai": 0.0}
@@ -47,18 +51,39 @@ func _ready() -> void:
 	release_cooldown_seconds = GameConfig.CHAFF_RELEASE_COOLDOWN_SECONDS
 	_player = get_node_or_null(player_path) as Node2D
 	_enemy = get_node_or_null(enemy_path) as Node2D
-	for owner_id in ["player", "ai"]:
-		var aircraft_node: Node2D = _player if owner_id == "player" else _enemy
-		var countermeasures := _countermeasures_for_aircraft(aircraft_node)
-		_max_charges[owner_id] = maxi(int(countermeasures.get("chaff_charges", max_charges_per_aircraft)), 0)
-		_remaining[owner_id] = int(_max_charges[owner_id])
-		_replenish_intervals[owner_id] = maxf(float(countermeasures.get("chaff_replenish_seconds", 0.0)), 0.0)
-		_replenish_timers[owner_id] = 0.0
-		_cooldowns[owner_id] = 0.0
+	_register_owner("player", _player)
+	_register_owner("ai", _enemy)
 	_rng.seed = 0xC4AFF
 	if _player == null or _enemy == null:
 		push_warning("ChaffField: player or enemy node not found")
 	queue_redraw()
+
+
+func _register_owner(owner_id: String, aircraft_node: Node2D) -> void:
+	if owner_id.is_empty() or aircraft_node == null or not is_instance_valid(aircraft_node):
+		return
+	_owners[owner_id] = aircraft_node
+	var countermeasures := _countermeasures_for_aircraft(aircraft_node)
+	_max_charges[owner_id] = maxi(int(countermeasures.get("chaff_charges", max_charges_per_aircraft)), 0)
+	_remaining[owner_id] = int(_max_charges[owner_id])
+	_replenish_intervals[owner_id] = maxf(float(countermeasures.get("chaff_replenish_seconds", 0.0)), 0.0)
+	_replenish_timers[owner_id] = 0.0
+	_cooldowns[owner_id] = 0.0
+
+
+## 5v5 setup: register each aircraft under a unique owner id. Can be called
+## after _ready; the new owner starts at that aircraft's full chaff loadout.
+func register_aircraft(owner_id: String, aircraft_node: Node2D) -> void:
+	_register_owner(owner_id, aircraft_node)
+
+
+func try_deploy_owner(owner_id: String) -> bool:
+	if not _owners.has(owner_id):
+		return false
+	var aircraft_node := _owners.get(owner_id) as Node2D
+	if aircraft_node == null or not is_instance_valid(aircraft_node) or not bool(aircraft_node.get("alive")):
+		return false
+	return _try_deploy(owner_id, aircraft_node.global_position)
 
 
 func _countermeasures_for_aircraft(aircraft_node: Node2D) -> Dictionary:
@@ -166,12 +191,12 @@ func get_cooldown_remaining(owner_id: String = "player") -> float:
 
 
 func _update_chaff_replenishment(delta: float) -> void:
-	for owner_id in ["player", "ai"]:
+	for owner_id in _owners.keys():
 		var interval := float(_replenish_intervals.get(owner_id, 0.0))
 		if interval <= 0.0:
 			_replenish_timers[owner_id] = 0.0
 			continue
-		var aircraft_node: Node2D = _player if owner_id == "player" else _enemy
+		var aircraft_node := _owners.get(owner_id) as Node2D
 		if aircraft_node == null or not is_instance_valid(aircraft_node) or not bool(aircraft_node.get("alive")):
 			continue
 		var timer := float(_replenish_timers.get(owner_id, 0.0)) + delta

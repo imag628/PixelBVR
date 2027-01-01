@@ -1,10 +1,10 @@
-PixelBVR v0.23
+PixelBVR v0.30
 ================
 
 作者：imag
 邮箱：chen_czy_mc@163.com
 
-一个像素风、俯视视角的远距离 1v1 空战小游戏。
+一个像素风、俯视视角的空战小游戏，支持 Classic 1v1、Quickstart、本地 5v5、局域网 1v1 与本地双人分屏 PvP。
 
 运行
 ----
@@ -12,12 +12,13 @@ PixelBVR v0.23
 - 解压后直接运行 PixelBVR.exe，无需安装。
 - 首次启动会在 exe 同目录自动生成 config 文件夹与 keybindings.cfg；使用相应模式时还会生成独立键位文件。
 
-默认操作（Classic 1v1 / Quickstart）
------------------------------------
+默认操作（Classic 1v1 / Quickstart / 5v5 玩家机）
+------------------------------------------------
 - W / S：油门加 / 减
 - A / D：转向
 - 空格：开火
 - F：切换导弹 / 机炮
+- Q / X：循环雷达接触 / 锁定或换锁
 - E：箔条
 - R：装填
 - Esc：暂停
@@ -32,23 +33,40 @@ Esc 与 Enter 是固定保留键，不能绑定给战斗操作。默认移动键
 
 当前内容
 --------
-- QUICKSTART：主菜单第一项，直接进入 Classic 1v1；双方机型各自从可用机型随机，
-  AI 难度沿用上一次 Classic 1v1 的选择（默认 Realistic，记录在用户设置文件）。
-- Solo → Classic 1v1：单人空战，玩家和 AI 的机型可分别从官方/自定义双栏列表选择，可面对四档敌机 AI。
-- AI 难度：Arcade / Realistic / FullSim / ExPower。
-- Solo → Classic → PVP：PC 独占本地双人分屏对战；设置页可选择 P1/P2 各自的官方/自定义机型。
-- Settings：主音量滑块、窗口 / 全屏切换、TOUCH MODE 触屏转向开关、键位绑定子页。
-- Aircrafts：CUSTOM / OFFICIAL 两页；可复制官方或自定义预设并编辑字段、删除自定义条目，官方条目只读。
-- LAN 1v1：HOST / JOIN 局域网直连；官方配置校验、双方名称、官方飞机选择、完整主机权威空战、10 秒任务结算与双方 REMATCH。
-- Debug（主菜单 Ctrl+Shift+D 开启调试模式后可见）：可使用 AI VS AI 双 AI 观战与各自的机型/难度选择，或进入 RADAR TEST 新雷达玩家端测试。安卓/安卓预览可在主菜单 3.5 秒内连点版本号 5 次，开启调试模式并直接进入 Debug 页（重启后恢复隐藏）。
-- RADAR TEST 已接入玩家导弹与数据链：锁定四级后发射的导弹绑定该目标并持续接收数据链；支持多弹多目标；无四级时直飞并由自身主动雷达自主搜索；绑定目标失去跟踪 / 成为 GHOST 后断链，且不再重新接回。靶机无 AI，因此 Debug 页在选择 RADAR TEST 时不显示难度选项。
+- 官方机型池：F-35A、Su-35S；官方导弹：AIM-120D、R-77-1。官方条目只读，可复制为自定义条目后修改。
+- 统一机型选择页：SOLO 玩家 / AI、Debug 左右 AI、本地 PvP 玩家 1 / 2 都打开同一个 SELECT AIRCRAFT 页面，使用相同的官方 / 自定义双栏布局与操作提示；LAN 使用同一页面但只列官方机型。
+- QUICKSTART：主菜单第一项，直接进入 Classic 1v1；双方机型各自从官方机型池随机，AI 难度沿用上一次 Classic 1v1 的选择（默认 Realistic）。
+- Solo → 1V1：单人空战，玩家和 AI 的机型可分别在官方 / 自定义双栏列表选择，可面对四档敌机 AI。
+- AI 难度：Arcade / Realistic / FULLSIM / ExPower（均为脚本 AI）。
+- Classic 1v1 与 Quickstart 默认使用新玩家多目标雷达：1–4 级接触、Q/X 光标与锁定、多目标数据链导弹、新雷达读数与分级小地图；敌机 AI 也使用自己的新雷达与多目标逻辑。
+- 新多目标雷达的跟踪质量受目标 `rcs` 影响（无量纲，默认 1.0，可配置范围 0.05–5.0）：`required_dv = 基础门限 ÷ (rcs × 箔条因子)`。高 RCS 更容易升级到跟踪/锁定，低 RCS 门限更高、更难锁定；搜索距离、搜索半角与一级发现不变。官方 F-35A 与 Su-35S 当前都设为 1.0；LAN / 本地 PvP 的旧雷达没有 Δv 跟踪质量门限，不套用该系数。
+- 多来源 RWR：每个跟踪到玩家的敌方雷达独立显示空中白环；该雷达将玩家锁为四级时对应白环常亮，其余呼吸。红色来袭主动雷达导弹告警保留原样式。新 RWR 已恢复旧“敌跟踪告警”音效：任意白环亮起时沿用旧 `radar_lock_warning.wav` 与 1 秒周期循环触发；只剩常亮四级白环也继续，白环全部消失后停止。红色导弹告警也已恢复旧 `missile_warning_loop.wav`：任意活动中的红色告警存在时循环播放，最后一个红色威胁消失后立即停止。
+- 导弹在盲射或途中数据链丢失后进入自主搜索；此时不识别敌我，任何非发射机飞机进入导引头搜索范围都会被捕获。自主捕获的同队目标会被继续跟踪并可被近炸击毁；其他武器和正常雷达锁定仍不伤害友军。
+- 速度读数在高速时以马赫显示，例如 `1300 (M1.04)`；低速仍显示 KM/H。
+- 战斗区为全屏，小地图和状态读数悬浮显示；PC 与安卓共用基础战斗 UI / 触屏布局。
+- 飞机不使用尾焰贴图；尾迹为纯白粒子，随油门线性变化，加力时密度为 100% 油门的 1.5 倍；尾迹寿命 2.5–3.2 秒，生成半径 1.5，从飞机实际位置生成。
+- 每局随机出生：Classic 1v1 玩家在左起 10km 竖线、AI 在右侧对称竖线随机出生，双方纵向间距不超过 50km，出生时朝向地图中心。PVP 与 LAN 也沿用该随机方式。
+- 官方 F-35A：机炮 5 发/秒、3000km/h 炮口速度、60 发、3.5 秒弹寿命；雷达 50km；箔条 18 发 / 7 秒补充。官方 Su-35S：140 血、11G、机炮 3 发/秒 / 35 发、雷达 40km、箔条 20 / 6s。
+- 战斗采用血量模型：F-35A 100 血、机炮单发 15 伤害；Su-35S 140 血、单发 25 伤害。开局满挂，整局不回血。
+- 超音速波阻：超过 1250km/h 后阻力随速度平方增长；官方 F-35A 使用波阻系数 0.25，飞行极速与加速时间已按此重标定。
+- Debug（主菜单 Ctrl+Shift+D 开启调试模式后可见）：可使用 AI VS AI 双 AI 观战与各自的机型 / 难度选择，RADAR TEST 新雷达测试，以及 NEW CLASSIC 调试快捷入口。安卓 / 安卓预览可在主菜单 3.5 秒内连点版本号 5 次，开启调试模式并直接进入 Debug 页（重启后恢复隐藏）。
 - Debug 查看视角时若被观察的飞机死亡，镜头保持当前视角，不再自动切到另一架；按 V 手动循环视角（跳过已毁飞机）。
-- 战斗区为全屏，小地图和状态读数悬浮显示；PC 与安卓共用基础战斗 UI/触屏布局。
-- 飞机不再使用尾焰贴图；尾迹为纯白粒子，随油门线性变化，加力时密度为 100% 油门的 1.5 倍；
-  尾迹寿命 2.5–3.2 秒，生成半径 1.5，从飞机实际位置生成。
-- 每局随机出生：Classic 1v1 玩家在左起 10km 竖线、AI 在右侧对称竖线随机出生；
-  双方纵向间距不超过 50km，出生时朝向地图中心。PVP 与 LAN 也沿用该随机方式。
-- PC 端告警环保持原始大小（参考屏幕半径 200px）；Android 端红/白告警环放大一倍（400px）。
+
+5v5
+------
+- 入口：SOLO → 5v5（位于 1v1 下方、PvP 上方；替换旧 NVN 入口）。本地单人 PvE，仅玩家与 AI 对战，不进入 LAN / PvP。
+- 蓝方：玩家 BLUE 1 + 4 架 AI 僚机；红方：5 架 AI。玩家自选自己的飞机；其余 9 架从官方机型池各自随机抽取；每架 AI 的难度独立随机，只在 FullSim / ExPower 之间各 50% 选取，每局重掷。
+- 每架飞机独立拥有血量、导弹、机炮、箔条、雷达与 AI。无重生。
+- 开局：双方 x=10 / 90km；同一随机纵向中心（32–68km）；玩家居中，其余四机在纵向 −24 / −12 / +12 / +24km 处排列；红方五机在相同纵坐标镜像排列并朝地图中心。
+- 机载雷达与 RWR 对友军完全无效；朋友不会出现在玩家雷达或 AI 雷达目标表中。小地图始终直接显示全部存活蓝方队友（白色空心小菱形），不依赖雷达扇区。
+- 关闭友军伤害：机炮及正常雷达 / 数据链导弹不伤害同队；自主搜索导弹的例外见“当前内容”。
+- AI 各自选择最近的可跟踪敌机作为目标，不做队伍统一分配，可能集火同一目标；每架 AI 开局获得最近敌机的初始位置提示，之后依靠自身雷达 / 目视行动。
+- 顶部 HUD：左侧蓝条、右侧红条，从中央分别向左右延伸；满 5 架时每侧 240px、高 16px，每损失 1 架从外端缩短 48px。击杀播报显示“击杀者机型 → 被杀者机型”，机型按击杀 / 被杀方阵营着色，白色箭头固定在屏幕中心；无有效击杀者的越界 / 失速等坠机播放“机型 crashed”，机型同样按该机阵营着色、`crashed` 为白色并整行居中。两类播报共用同一队列逐条播放，每条 2 秒，先发生的先播，不覆盖。
+- 玩家亲自击毁红方敌机时（击杀者必须是玩家且目标为敌方），屏幕下方中央恢复显示 `Target Destroyed`（中文界面为“目标已击毁”），白字 4 秒线性淡出；队友击杀、敌机自行坠毁、蓝方队友死亡均不触发该提示。连续玩家击杀只刷新同一个提示计时，不排队。
+- 5v5 中全部 10 架飞机（玩家、蓝方队友、红方敌机）死亡都会触发原 `aircraft_destroyed.mp3` 爆炸音，但仍按统一的 5km 听距线性衰减：2.5km 为半增益，5km 及以上静音。队友/敌机在听距内死亡可听见，远离时静音；Classic 1v1 / LAN / PvP 的爆炸与命中同样保持原 5km 衰减。
+- 玩家阵亡后不弹 SPLASHED：自动跟随存活蓝方队友，按 V 在存活蓝方之间循环；显示 YOU WERE SHOT DOWN / SPECTATING BLUE n。全部蓝方阵亡才失败。
+- 红方全部阵亡即蓝方胜利（即使玩家已提前阵亡）；队伍全灭后等待 10 秒，显示 VICTORY / DEFEAT，可选 REMATCH / MAIN MENU。双方同帧全灭按 DEFEAT 处理。
+- 5v5 的机型与难度每局随机，不保存为 Classic 1v1 的设置；REMATCH 会重掷。
 
 单机 Classic 1v1 结算
 ---------------------
@@ -60,34 +78,29 @@ Esc 与 Enter 是固定保留键，不能绑定给战斗操作。默认移动键
 
 本地双人 PVP（PC 独占）
 ----------------------
-- 入口：Solo → Classic → PVP；Android 版隐藏该入口。
+- 入口：Solo → PVP；Android 版隐藏该入口。
 - 左右分屏：左半 P1 视角、右半 P2 视角；两个相机各自跟随本侧飞机且始终世界北向上。
 - 两侧共享同一战斗状态与伤害结果；P1 在左视图权威模拟中，P2 在右视图为只读镜像。
-- HUD：P1 小地图/状态栏靠左外侧，P2 靠右外侧；小地图 400×400，状态栏在下方。
-- PVP 触屏为紧凑布局（缩放 0.85）：两侧各一套同朝向的油门 / 机炮等操作按钮，
-  仅左半屏右上角有一个暂停按钮；Esc 也可打开共享暂停层。
+- HUD：P1 小地图 / 状态栏靠左外侧，P2 靠右外侧；小地图 400×400，状态栏在下方。
+- PVP 触屏为紧凑布局（缩放 0.85）：两侧各一套同朝向的油门 / 机炮等操作按钮，仅左半屏右上角有一个暂停按钮；Esc 也可打开共享暂停层。
 - 键盘默认：
   P1：W/S 油门、A/D 转向、Space 开火、F 切换、E 箔条、R 装填。
   P2：I/K 油门、J/L 转向、U 开火、O 切换、P 箔条、H 装填。
-- PVP 键位独立于单机键位，保存在 keybindings_pvp.cfg。PVP 设置页的
-  PVP KEY BINDINGS 可可视化设置；重复键与 Esc/Enter 会被拒绝，也可 RESET DEFAULTS。
-- 任一方飞机被击毁后等待 5 秒，显示 PLAYER 1 WINS / PLAYER 2 WINS；
-  按钮：REMATCH / CHANGE AIRCRAFT / MAIN MENU。REMATCH 沿用同机型并重新随机出生。
+- PVP 键位独立于单机键位，保存在 keybindings_pvp.cfg。PVP 设置页的 PVP KEY BINDINGS 可可视化设置；重复键与 Esc/Enter 会被拒绝，也可 RESET DEFAULTS。
+- 任一方飞机被击毁后等待 5 秒，显示 PLAYER 1 WINS / PLAYER 2 WINS；按钮：REMATCH / CHANGE AIRCRAFT / MAIN MENU。REMATCH 沿用同机型并重新随机出生。
 - 暂停菜单：RESUME / REMATCH / MAIN MENU。
 
 LAN 1v1
 --------
+- Android 版已开放 LAN；PC 与安卓使用同一 LAN 页面和触屏输入，需使用带 `INTERNET` 权限的 APK（Android 导出预设已开启）。
 - 进入 LAN 页先填写 YOUR NAME（最多 16 个字符，去除首尾空白；空名回退 HOST / CLIENT）。
 - HOST A LOBBY 创建房间，JOIN LOBBY 填入主机 IP 与端口；连接需双方版本、LAN 协议与官方数据一致。
-- 连接后的准备页显示双方名字：HOST 名字随大厅同步，Client 上报名字后由 Host 广播；
-  本地玩家名字带 (YOU)，下面显示 HOST/CLIENT 角色。
-- 大厅可选官方飞机、READY；双方 READY 后 Host 点击 START 开始。
-- 完整 1v1 空战：Host 权威运行双方飞行、导弹、机炮、箔条、装填、命中、伤害和死亡；
-  Client 上传飞行/武器输入并渲染 Host 快照。LAN 协议版本 2。
-- 一方死亡后：胜方等待 10 秒再进入 MISSION ACCOMPLISHED 任务结算；败方进入 SPLASHED。
-  若胜方在等待期间也死亡（双方都阵亡），则双方均显示 SPLASHED，不显示任务完成。
-- LAN 结算/暂停/死亡菜单的 REMATCH：Host 或 Client 任一方点击都会请求 Host 开始新局；
-  Host 选择新随机种子，双方保留机型并一起重载新战斗场景。LAN 中没有 CHANGE AIRCRAFT。
+- 连接后的准备页显示双方名字：HOST 名字随大厅同步，Client 上报名字后由 Host 广播；本地玩家名字带 (YOU)，下面显示 HOST/CLIENT 角色。
+- 大厅可从官方机型池选择飞机并 READY；LAN 的机型选择页只列官方机型以保持两端一致。双方 READY 后 Host 点击 START 开始。
+- 完整 1v1 空战：Host 权威运行双方飞行、导弹、机炮、箔条、装填、命中、伤害和死亡；Client 上传飞行 / 武器输入并渲染 Host 快照。LAN 协议版本 2。
+- Client 平滑与预测：Host 仍以 30Hz 发送权威快照，Client 在 60Hz 物理帧间对敌方飞机位置/朝向、速度/油门/G 读数和导弹位置/朝向做插值，炮弹按快照速度最多外推 80ms。Client 自己的飞机用同一套 FlightController 在本地按当前输入即时预测飞行，不必等下一张主机快照才响应；Host 快照仍校正位置/姿态并在大幅偏差或死亡时拉回权威状态。Client 的武器、伤害、深度失速/边界死亡与雷达锁定仍由 Host 判定，不产生本地权威伤害或死亡；LAN 协议未改。
+- 一方死亡后：胜方等待 10 秒再进入 MISSION ACCOMPLISHED 任务结算；败方进入 SPLASHED。若胜方在等待期间也死亡（双方都阵亡），则双方均显示 SPLASHED，不显示任务完成。
+- LAN 结算 / 暂停 / 死亡菜单的 REMATCH：Host 或 Client 任一方点击都会请求 Host 开始新局；Host 选择新随机种子，双方保留机型并一起重载新战斗场景。LAN 中没有 CHANGE AIRCRAFT。
 - MAIN MENU 会离开 LAN 房间；暂停菜单：RESUME / REMATCH / MAIN MENU。
 
 暂停 / 死亡菜单
@@ -99,76 +112,76 @@ LAN 1v1
 触屏转向（Windows 触屏设备 / 安卓）
 ----------------------------------
 - PC 端普通用户 Touch Mode 默认关闭；可在 Settings → TOUCH MODE 打开，开关状态会保存。
-- Android 默认开启 Touch Mode。Android 版隐藏 Aircrafts / LAN / PVP 入口。
-- 进入 Classic 1v1 后，战斗区为整个屏幕；点击/触摸以触点相对飞机位置的方向作为目标航向。
+- Android 默认开启 Touch Mode。Android 版隐藏 Aircrafts / PVP 入口；LAN 已开放。
+- 进入 Classic 1v1 / Quickstart / 5v5 后，战斗区为整个屏幕；点击 / 触摸以触点相对飞机位置的方向作为目标航向。
 - 按住并拖动可连续更新目标；松手后保留最后的目标航向，飞机会继续转向并对准。
-- 转向触点会显示一个白色圆圈指针（内部透明）：按住/拖动时跟随手指，松手后 1 秒线性淡出并消失；点按悬浮按钮不会产生该指针。
-- 触点距飞机中心约 24px 内视为无方向死区；小地图/飞行读数等 HUD 直接悬浮在战斗区上，不拦截转向；触控悬浮按钮区域优先响应按钮。
+- 转向触点会显示一个白色圆圈指针（内部透明）：按住 / 拖动时跟随手指，松手后 1 秒线性淡出并消失；点按悬浮按钮不会产生该指针。
+- 触点距飞机中心约 24px 内视为无方向死区；小地图 / 飞行读数等 HUD 直接悬浮在战斗区上，不拦截转向；触控悬浮按钮区域优先响应按钮。
 - 键盘左右转向键可覆盖并清除当前触屏目标，切回键盘控制。
-- 开启后鼠标按下/拖动也可用于桌面测试；其他操作可用触屏悬浮按钮，也仍可用键位。
+- 开启后鼠标按下 / 拖动也可用于桌面测试；其他操作可用触屏悬浮按钮，也仍可用键位。
 
 触屏悬浮按钮（Touch Mode ON 时显示）
 ------------------------------------
-- 屏幕左下：放大的上/下箭头圆角按钮（↑ 油门加 / ↓ 油门减），按住持续调节油门。
+- 屏幕左下：放大的上 / 下箭头圆角按钮（↑ 油门加 / ↓ 油门减），按住持续调节油门。
 - 油门右侧竖排三个圆角按钮：CHAFF（箔条，上）、WEAPON（选择武器，中）、RELOAD（装填，下）。
 - 屏幕右下：放大的圆形 FIRE（发射）。
-  FIRE 按住时：机炮持续射击 / 导弹按冷却连续发射；CHAFF、SWITCH、RELOAD 点按一次触发。
+  FIRE 按住时：机炮持续射击 / 导弹按冷却连续发射；CHAFF、WEAPON、RELOAD 点按一次触发。
 - FIRE 正上方额外提供一个 CHAFF 圆角按钮（靠近右手拇指）。
 - 屏幕右上：暂停按钮（两条竖线图标），点按打开暂停菜单。
 - 支持多点触控：一根手指可在战斗区转向，同时其他手指可按住油门、FIRE 或点按其它按钮；每根手指独立跟踪。
 - 悬浮按钮和圆圈指针都是透明的：黑色区域不遮挡后面的点阵、飞机、导弹等；按住按钮时整体平滑淡化到约 38% 不透明度，松开后恢复。
 - 取消 Touch Mode、暂停或玩家阵亡时，悬浮按钮隐藏并清除按住状态；暂停恢复后重新显示（需重新按住按钮）。
 - PVP 中双方各有一套同朝向按钮、各自半屏内独立响应，只有左半屏有暂停按钮；PVP 使用较紧凑按钮尺寸。
-- RADAR TEST 与正式 Classic/Quickstart 单机的触屏雷达按钮（Touch Mode ON 时显示）：在 FIRE 左侧上下排列两个近正方形按钮，中文“切 / 锁”（英文 CYCLE / LOCK），分别对应雷达光标循环与锁定；PC 与安卓共用该布局。普通 PC 默认关闭 Touch Mode，安卓默认开启；Touch Mode 关闭时整块触屏界面隐藏。
+- RADAR TEST、Classic 1v1 / Quickstart 与 5v5 的玩家机在 Touch Mode ON 时显示两个近正方形雷达按钮：中文“切 / 锁”（英文 CYCLE / LOCK），分别对应雷达光标循环与锁定；普通 PC 默认关闭 Touch Mode，安卓默认开启；Touch Mode 关闭时整块触屏界面隐藏。
 
 菜单音效
 --------
-- 主菜单各可用选项、Solo 难度/START/BACK、Settings 的音量与开关切换、Back、Key Bindings 选项与 Back，
-  在点击或 Enter/Space 确认/切换时播放与暂停菜单相同的菜单点击音效（ui_menu_click，−5dB）。
-- 纯悬停/W-S 焦点移动保持静默；灰掉不可用项不发声；暂停菜单与阵亡菜单原本已有同一音效。
+- 主菜单各可用选项、Solo 模式 / 难度 / START / BACK、Settings 的音量与开关切换、Back、Key Bindings 选项与 Back，在点击或 Enter/Space 确认 / 切换时播放与暂停菜单相同的菜单点击音效（ui_menu_click，−5dB）。
+- 纯悬停 / W-S 焦点移动保持静默；灰掉不可用项不发声；暂停菜单与阵亡菜单原本已有同一音效。
 
-暂未开放
---------
-- Classic NvN、Creative 模式
-- ExPower 的机器学习尚未启用（当前为脚本 AI）
-- Android 的 PVP / LAN（PC 独占）
-- 正式 Classic / Quickstart 默认恢复旧版单目标雷达 + 旧 AI（旧 LockHud/RwrHud/TargetTracker、旧导弹跟踪）。新机制玩家雷达/AI 新雷达/多源 RWR 仅在调试页 Debug → NEW CLASSIC（新机制经典 1v1）中测试启用；RADAR TEST 仍为玩家新雷达 + 三靶机测试。NEW CLASSIC 沿用经典 1v1 的随机出生、玩家左/敌方 AI 右、机型与右侧 AI 难度选择及结算，但不默认启用，待测试无误后再决定作为正式模式。LAN / PVP 仍使用旧雷达逻辑；多目标 AI 主体、联机同步与 PvP P2 N/M、新雷达音效仍在后续。
+暂未开放 / 已知限制
+-------------------
+- Creative 模式尚未开放。
+- ExPower 的机器学习尚未启用（当前为脚本 AI）。
+- Android 的本地双人 PvP 仍不可用（PC 独占）；LAN 1v1 已开放。
+- 5v5 目前只有本地 PvE；不支持 LAN / PvP 5v5，没有队伍指令、集火分配、计分板或长期战绩。
+- LAN 与本地 PvP 仍使用旧版单目标雷达 / 旧导弹逻辑；新玩家多目标雷达、新 AI 雷达、新 RWR 与多目标数据链目前用于 Classic 1v1 / Quickstart、5v5 和调试模式。LAN 仍只允许官方机型（网络协议只交换官方 ID）。
+- Android 版尚未在真机验证；当前发布包为 debug 签名测试包。
 
 手动修改飞机 / 导弹配置
 ------------------------
-- 编辑 exe 同目录 config/aircraft.json：飞机飞行性能、导弹挂载数量、机炮、雷达、RWR、箔条等。
+- 编辑 exe 同目录 config/aircraft.json：飞机飞行性能、导弹挂载数量、机炮、雷达、RCS 跟踪质量、箔条、血量等。
 - 编辑 exe 同目录 config/missiles.json：导弹动力、机动、导引头、质量品控、战斗部等。
 - 也可以在游戏内 Aircrafts 页选择 CUSTOM 条目编辑；官方条目不可直接改，需 COPY AS CUSTOM。
 - 修改前请备份；保存为 UTF-8 的合法 JSON，然后完全退出并重启游戏。
 - 不要修改 schema_version 或默认条目 id（f35a_current / aim_120d）。
-- 如果 JSON 写坏：游戏会回退到内置默认配置，在 config/config_errors.txt 写明原因，
-  并在主菜单底部显示红色 CONFIG ERROR。
-- 字段中文说明可在游戏内 Aircrafts → CONFIG 页查看；完整字段说明/示例见项目仓库的 config/README.txt（发布包不再附带该说明文件）。
+- 如果 JSON 写坏：游戏会回退到内置默认配置，在 config/config_errors.txt 写明原因，并在主菜单底部显示红色 CONFIG ERROR。
+- 字段中文说明可在游戏内 Aircrafts → CONFIG 页查看；完整字段说明 / 示例见项目仓库的 config/README.txt（发布包不再附带该说明文件）。
 - 飞机配置已移除 visual.exhaust_sprite；visual.afterburner_trail_rate 表示 100% 油门时的尾迹密度，加力时为 1.5 倍；尾迹寿命（2.5–3.2 秒）与生成半径为全局参数。
+- 飞机配置的 radar.required_dv_min_kmh / required_dv_max_kmh 与 radar.track_seconds / drop_seconds 可调；超音速波阻使用全局 1250km/h 起点与每机 flight.wave_drag_coeff。
 
 键位文件
 --------
-- keybindings.cfg：Single Classic 1v1 / Quickstart / LAN 使用的键位；可在 Settings → Key Bindings 中修改，保存立即写回。
-- keybindings_pvp.cfg：本地 PVP 的独立 P1/P2 键位；可在 Solo → Classic → PVP → PVP KEY BINDINGS 中可视化设置，
-  也可直接编辑后重启游戏；首次进入 PVP 时自动生成。
+- keybindings.cfg：Classic 1v1 / Quickstart / 5v5 / LAN 使用的键位；可在 Settings → Key Bindings 中修改，保存立即写回。
+- keybindings_pvp.cfg：本地 PVP 的独立 P1/P2 键位；可在 Solo → PVP → PVP KEY BINDINGS 中可视化设置，也可直接编辑后重启游戏；首次进入 PVP 时自动生成。
 - 手动改动后请重启游戏生效；Esc / Enter 为系统保留键，不能绑定给其他操作。
 
 发布包内文件（干净发布包）
-------------------------
+--------------------------
 PixelBVR.exe              游戏程序（单文件，已内嵌资源）
 README.txt                本说明
 updates.txt               更新日志（新版本在最前）
 LICENSE                   项目 MIT 许可证
 licenses/Godot-LICENSE.txt   Godot Engine 许可声明
 
-首次启动/使用模式时自动生成（不属于发布包）
-------------------------------------------
-keybindings.cfg           单机/LAN 键位绑定（可编辑）
+首次启动 / 使用模式时自动生成（不属于发布包）
+----------------------------------------------
+keybindings.cfg           单机 / 5v5 / LAN 键位绑定（可编辑）
 keybindings_pvp.cfg       PVP 独立键位（进入 PVP 或设置 PVP 键位时生成）
 config/aircraft.json      飞机配置默认副本（可编辑）
 config/missiles.json      导弹配置默认副本（可编辑）
 config/config_errors.txt  仅配置错误时生成
-user://settings.cfg       主音量/全屏/触屏模式等用户偏好（位于系统用户目录）
+user://settings.cfg       主音量 / 全屏 / 触屏模式等用户偏好（位于系统用户目录）
 
 发布包不包含玩家偏好或自定义配置；上述文件由游戏首次运行时自行生成，
 不会覆盖 exe 同目录已有的键位文件或 config/*.json。

@@ -4,8 +4,9 @@ signal destroyed(world_position: Vector2)
 ## Emitted for every real enemy-cannon hit, including the fifth lethal hit.
 signal cannon_hit_taken(hit_position: Vector2)
 
-## Point-mass aircraft controller: throttle, afterburner, aerodynamic drag,
-## 9G turn model and binary key control with a rate-limited steering input.
+## Point-mass aircraft controller: throttle, afterburner, aerodynamic drag
+## (including optional supersonic wave drag), 9G turn model and binary key
+## control with a rate-limited steering input.
 ## The node origin is the only gameplay point; the Visual child is decoupled.
 ##
 ## Values below are the empty-aircraft calibration for this airframe. Different
@@ -41,6 +42,11 @@ signal cannon_hit_taken(hit_position: Vector2)
 ## C = (straight AB top speed / 800)^2 - 1 = (1500/800)^2 - 1.
 @export var full_turn_extra_drag: float = 2.515625
 
+@export_group("RCS")
+## Dimensionless RCS/tracking-quality factor used by the multi-target radar.
+## 1.0 is the baseline; higher is easier to track, lower is harder to track.
+@export_range(0.05, 5.0, 0.01) var rcs: float = 1.0
+
 @export_group("Controls")
 ## Steering input travels at this fraction per second: -1 to +1 takes 1 s,
 ## -1 to 0 (or 0 to +1) takes 0.5 s.
@@ -66,6 +72,12 @@ signal cannon_hit_taken(hit_position: Vector2)
 ## The old linear stall-authority mechanism has been removed.
 @export var deep_stall_speed_kmh: float = 280.0
 
+@export_group("Supersonic wave drag")
+## Above GameConfig.SUPERSONIC_DRAG_START_KMH the air drag is multiplied by
+## 1 + wave_drag_coeff * ((v / 1250)^2 - 1).
+## Zero restores the legacy pure-quadratic drag model.
+@export var wave_drag_coeff: float = 0.0
+
 @export_group("Aircraft trail particles")
 @export var particle_field_path: NodePath
 ## Trail emission density at 100% throttle (particles/s). Below 100% it
@@ -77,6 +89,10 @@ var steer: float = 0.0
 ## existing keyboard actions. An AI sets these intents and still goes through
 ## the same rate-limited steering/throttle model.
 var ai_controlled: bool = false
+## LAN client-side prediction: a client runs only its own flight integration
+## and trail. Authoritative death, boundary/deep-stall countdowns, radar lock
+## and damage stay on the host and arrive in snapshots.
+var network_prediction_enabled: bool = false
 var ai_steer_input: float = 0.0
 var ai_throttle_target: float = 0.0
 var ai_afterburner_requested: bool = false
@@ -100,6 +116,15 @@ var current_g: float = 0.0
 ## Target-validity flag used by missiles and hit handling. Once false all
 ## later damage is ignored and the death sequence is already running.
 var alive: bool = true
+## Squad identity. Empty in legacy 1v1; 5 VS 5 sets "blue"/"red" and a unit id
+## such as "blue_1"/"red_3". Weapons use these to filter friendly targets.
+var team_id: String = ""
+var unit_id: String = ""
+var callsign: String = ""
+## Kill-credit metadata captured by the final lethal hit. Self-destruction
+## (boundary/deep stall) leaves both empty.
+var last_killer_unit_id: String = ""
+var last_killer_aircraft_id: String = ""
 ## Danger countdown state, read by BoundaryWarningHud. Inside the band this
 ## counts down; outside it resets to the global boundary limit (5 s).
 var in_boundary_zone: bool = false
@@ -114,11 +139,10 @@ var _particle_accumulator: float = 0.0
 var _visual_root: Node2D
 var _deep_stall_recovery_timer: float = 0.0
 var _deep_stall_shake_time: float = 0.0
-## Hidden cannon durability loaded from the aircraft JSON defense block.
-var _cannon_max_hits: int = 5
-var _cannon_reset_seconds: float = 5.0
-var _cannon_hits_remaining: int = 5
-var _cannon_reset_timer: float = 0.0
+## Hidden airframe hit points loaded from the aircraft JSON defense block.
+## Cannon damage accumulates for the whole battle; it never auto-recovers.
+var _max_hit_points: float = 100.0
+var _hit_points_remaining: float = 100.0
 var _radar_target: Node2D
 var _radar_outside_timer: float = 0.0
 var _radar_last_known_position: Vector2 = Vector2.ZERO
@@ -138,8 +162,7 @@ func _ready() -> void:
 		throttle_percent = 100.0
 	boundary_time_remaining = GameConfig.BOUNDARY_LIMIT_SECONDS
 	in_boundary_zone = false
-	_cannon_hits_remaining = _cannon_max_hits
-	_cannon_reset_timer = 0.0
+	_hit_points_remaining = _max_hit_points
 	_particle_field = get_node_or_null(particle_field_path)
 	_visual_root = get_node_or_null("Visual") as Node2D
 	deep_stalled = false
@@ -159,6 +182,7 @@ func _apply_aircraft_config() -> void:
 	empty_ab_acceleration_kmh_s = float(flight.get("empty_ab_acceleration_kmh_s", empty_ab_acceleration_kmh_s))
 	dry_top_speed_kmh = float(flight.get("dry_top_speed_kmh", dry_top_speed_kmh))
 	ab_top_speed_kmh = float(flight.get("ab_top_speed_kmh", ab_top_speed_kmh))
+	wave_drag_coeff = maxf(float(flight.get("wave_drag_coeff", wave_drag_coeff)), 0.0)
 	max_g = float(flight.get("max_g", max_g))
 	lift_corner_speed_kmh = maxf(float(flight.get("lift_corner_speed_kmh", lift_corner_speed_kmh)), 1.0)
 	low_speed_turn_rate_cap_deg_s = float(flight.get("low_speed_turn_rate_cap_deg_s", low_speed_turn_rate_cap_deg_s))
@@ -170,9 +194,9 @@ func _apply_aircraft_config() -> void:
 	full_load_mass_increase = float(loadout.get("full_load_mass_increase", full_load_mass_increase))
 	full_load_ab_top_speed_kmh = float(loadout.get("full_load_ab_top_speed_kmh", full_load_ab_top_speed_kmh))
 	var defense: Dictionary = aircraft.get("defense", {})
-	_cannon_max_hits = maxi(int(defense.get("cannon_max_hits", _cannon_max_hits)), 1)
-	_cannon_reset_seconds = maxf(float(defense.get("cannon_reset_seconds", _cannon_reset_seconds)), 0.001)
-	_cannon_hits_remaining = _cannon_max_hits
+	_max_hit_points = maxf(float(defense.get("hit_points", _max_hit_points)), 1.0)
+	_hit_points_remaining = _max_hit_points
+	rcs = clampf(float(aircraft.get("rcs", 1.0)), 0.05, 5.0)
 	var visual: Dictionary = aircraft.get("visual", {})
 	afterburner_trail_rate = float(visual.get("afterburner_trail_rate", afterburner_trail_rate))
 	_apply_aircraft_visual(visual)
@@ -197,16 +221,16 @@ func _physics_process(delta: float) -> void:
 		return
 	if ai_controlled and ai_controller != null and is_instance_valid(ai_controller):
 		ai_controller.call("tick", delta)
-	if _cannon_hits_remaining < _cannon_max_hits:
-		_cannon_reset_timer = maxf(0.0, _cannon_reset_timer - delta)
-		if _cannon_reset_timer <= 0.0:
-			_cannon_hits_remaining = _cannon_max_hits
-	_update_debug_loadout()
+	if not network_prediction_enabled:
+		_update_debug_loadout()
 	_update_throttle(delta)
 	_update_steering(delta)
 	_update_heading(delta)
 	_update_speed(delta)
 	_update_position(delta)
+	if network_prediction_enabled:
+		_update_aircraft_trail(delta)
+		return
 	_update_deep_stall(delta)
 	_update_boundary_danger(delta)
 	_update_aircraft_trail(delta)
@@ -397,29 +421,43 @@ func _update_steering(delta: float) -> void:
 	steer = move_toward(steer, target, steer_rate_per_s * delta)
 
 
+## Air-drag multiplier from the supersonic wave-drag curve. It is 1 at or below
+## the configured start speed, then grows smoothly with the square of speed.
+func _wave_drag_multiplier(speed: float) -> float:
+	if wave_drag_coeff <= 0.0 or speed <= GameConfig.SUPERSONIC_DRAG_START_KMH:
+		return 1.0
+	var speed_ratio := speed / GameConfig.SUPERSONIC_DRAG_START_KMH
+	return 1.0 + wave_drag_coeff * (speed_ratio * speed_ratio - 1.0)
+
+
 func _update_speed(delta: float) -> void:
 	var n := _clamped_missile_count()
 	var load_slots := float(maxi(max_missile_count, 1))
 	var mass_ratio := 1.0 + full_load_mass_increase * float(n) / load_slots
 	# Store drag scales linearly with missile count. The full-load drag factor
-	# is derived from the required full-load AB top speed.
-	var full_load_drag_factor := pow(ab_top_speed_kmh / maxf(full_load_ab_top_speed_kmh, 1.0), 2.0)
+	# is derived from the required full-load AB top speed, including wave drag.
+	var ab_top := maxf(ab_top_speed_kmh, 1.0)
+	var dry_top := maxf(dry_top_speed_kmh, 1.0)
+	var full_load_top := maxf(full_load_ab_top_speed_kmh, 1.0)
+	var ab_reference_drag := ab_top * ab_top * _wave_drag_multiplier(ab_top)
+	var full_load_drag_factor := ab_reference_drag / (full_load_top * full_load_top * _wave_drag_multiplier(full_load_top))
 	var drag_factor := 1.0 + (full_load_drag_factor - 1.0) * float(n) / load_slots
 
-	# Empty-aircraft thrust acceleration (before dividing by mass ratio).
-	var empty_dry_acceleration := empty_ab_acceleration_kmh_s * pow(dry_top_speed_kmh / ab_top_speed_kmh, 2.0)
+	# Empty-aircraft thrust acceleration (before dividing by mass ratio). Both
+	# the base drag coefficient and dry thrust are calibrated so the configured
+	# dry, clean-AB and full-load-AB top speeds remain the straight-line limits.
+	var drag_coefficient := empty_ab_acceleration_kmh_s / ab_reference_drag
+	var empty_dry_acceleration := drag_coefficient * dry_top * dry_top * _wave_drag_multiplier(dry_top)
 	var thrust_acceleration_empty := empty_ab_acceleration_kmh_s
 	if not afterburner:
 		thrust_acceleration_empty = empty_dry_acceleration * (throttle_percent / 100.0)
 
-	# k is defined by the empty aircraft's AB top speed: k * vmax_ab^2 = a_AB.
-	var drag_coefficient := empty_ab_acceleration_kmh_s / (ab_top_speed_kmh * ab_top_speed_kmh)
 	# Induced drag follows the ACTUAL load factor produced by the turn, not the
 	# raw rudder input. A lift-limited low-speed turn therefore pays only for
 	# the G it can actually generate.
 	var load_ratio := clampf(absf(current_g) / maxf(max_g, 0.001), 0.0, 1.0)
 	var turn_drag_multiplier := 1.0 + full_turn_extra_drag * load_ratio * load_ratio
-	var drag_acceleration := drag_coefficient * speed_kmh * speed_kmh
+	var drag_acceleration := drag_coefficient * speed_kmh * speed_kmh * _wave_drag_multiplier(speed_kmh)
 	drag_acceleration *= drag_factor * turn_drag_multiplier
 
 	# Same store drag multiplier applies to both base and turning drag; mass
@@ -574,41 +612,47 @@ func _update_boundary_danger(delta: float) -> void:
 		destroy_aircraft()
 
 
-## Called when the boundary countdown expires (and reusable for future damage).
-func take_hit() -> void:
-	destroy_aircraft()
+## Called when a missile (or another lethal source) destroys this aircraft.
+## Optional attacker identity is used only by the 5v5 kill feed.
+func take_hit(attacker_unit_id: String = "", attacker_aircraft_id: String = "") -> void:
+	destroy_aircraft(attacker_unit_id, attacker_aircraft_id)
 
 
-## One real enemy-cannon hit. Uses the same hidden five-hit / 5 s idle reset
-## durability as EnemyFighter.apply_cannon_hit(). Emits cannon_hit_taken
-## before any lethal destruction so the fifth hit still plays hit feedback.
-func apply_cannon_hit() -> bool:
-	if not alive:
+## One real cannon hit from an attacker whose cannon.damage_per_hit is passed
+## as damage. Hit points persist for the whole battle (no idle recovery) and
+## the target is destroyed as soon as they reach zero. Emits cannon_hit_taken
+## before any lethal destruction so the final hit still plays hit feedback.
+func apply_cannon_hit(damage: float = 1.0, attacker_unit_id: String = "", attacker_aircraft_id: String = "") -> bool:
+	if not alive or damage <= 0.0:
 		return false
-	_cannon_hits_remaining = maxi(_cannon_hits_remaining - 1, 0)
-	_cannon_reset_timer = _cannon_reset_seconds
+	_hit_points_remaining = maxf(_hit_points_remaining - damage, 0.0)
 	cannon_hit_taken.emit(global_position)
-	if _cannon_hits_remaining <= 0:
-		destroy_aircraft()
+	if _hit_points_remaining <= 0.0:
+		destroy_aircraft(attacker_unit_id, attacker_aircraft_id)
 		return true
 	return false
 
 
-func get_cannon_hits_remaining() -> int:
-	return _cannon_hits_remaining
+func get_hit_points_remaining() -> float:
+	return _hit_points_remaining
 
 
-func destroy_aircraft() -> void:
+func get_max_hit_points() -> float:
+	return _max_hit_points
+
+
+func destroy_aircraft(attacker_unit_id: String = "", attacker_aircraft_id: String = "") -> void:
 	if not alive:
 		return
+	last_killer_unit_id = attacker_unit_id
+	last_killer_aircraft_id = attacker_aircraft_id
 	alive = false
 	deep_stalled = false
 	deep_stall_time_remaining = 0.0
 	_deep_stall_recovery_timer = 0.0
 	if _visual_root != null:
 		_visual_root.rotation = 0.0
-	_cannon_hits_remaining = 0
-	_cannon_reset_timer = 0.0
+	_hit_points_remaining = 0.0
 	afterburner = false
 	current_g = 0.0
 	steer = 0.0

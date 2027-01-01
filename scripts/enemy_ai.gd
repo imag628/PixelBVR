@@ -44,9 +44,14 @@ var _chaff_deploy_method: String = "try_deploy_ai"
 var _enemy_radar: Node
 ## AI-owned multi-target radar (levels 1/2/4; no player cursor/input).
 var _new_radar: Node
-## True only in the experimental Debug -> NEW CLASSIC 1V1 mode. False keeps the
-## original single-target FlightController radar + old AI behavior.
+## True for formal Classic 1v1 (new radar/AI, promoted from Debug -> NEW
+## CLASSIC) and for 5v5 via its setup option. A false flag keeps the original
+## single-target FlightController radar + old AI rollback behavior.
 var _use_new_ai: bool = false
+## 5v5 identity and multi-launcher plumbing. Empty/false in legacy 1v1.
+var _team_id: String = ""
+var _squad_mode: bool = false
+var _incoming_missile_managers: Array = []
 
 var _difficulty: int = 1
 var _rng := RandomNumberGenerator.new()
@@ -158,6 +163,9 @@ func setup(enemy_node: Node2D, player_node: Node2D, side_options: Dictionary = {
 	enemy = enemy_node
 	player = player_node
 	_world = enemy.get_parent()
+	_team_id = ""
+	_squad_mode = false
+	_incoming_missile_managers = []
 	if side_options.is_empty():
 		# Legacy right-side role: the AI owns EnemyMissileManager/EnemyCannonManager
 		# and treats MissileManager (player-owned missiles) as incoming threats.
@@ -176,29 +184,43 @@ func setup(enemy_node: Node2D, player_node: Node2D, side_options: Dictionary = {
 		_chaff = side_options.get("chaff")
 		_chaff_owner = str(side_options.get("chaff_owner", "ai"))
 		_chaff_deploy_method = str(side_options.get("chaff_deploy_method", "try_deploy_ai"))
+		_team_id = str(side_options.get("team_id", ""))
+		_squad_mode = bool(side_options.get("squad_mode", false))
+		var incoming_list = side_options.get("incoming_missiles_list", [])
+		if incoming_list is Array:
+			_incoming_missile_managers = incoming_list.duplicate()
 	_enemy_radar = enemy.get_node_or_null("Radar")
-	_use_new_ai = bool(GameConfig.new_mechanics_classic_mode)
+	if side_options.has("use_new_ai"):
+		_use_new_ai = bool(side_options.get("use_new_ai", false))
+	else:
+		_use_new_ai = bool(GameConfig.new_mechanics_classic_mode)
 	_new_radar = null
 	if _use_new_ai:
-		_new_radar = _world.get_node_or_null("AIRadarSystem_" + str(enemy.name))
-		if _new_radar == null:
-			_new_radar = RADAR_SYSTEM_SCRIPT.new()
-			_new_radar.name = "AIRadarSystem_" + str(enemy.name)
-			_new_radar.set("player_path", NodePath("../" + str(enemy.name)))
-			_new_radar.set("accept_input", false)
-			# EnemyFighter._ready() creates the AI while the World is still setting
-			# up its children; defer the radar node insertion.
-			_world.add_child.call_deferred(_new_radar)
-		var ai_targets: Array = []
-		for child in _world.get_children():
-			var aircraft := child as Node2D
-			if aircraft == null or aircraft == enemy or not is_instance_valid(aircraft):
-				continue
-			if aircraft.has_method("take_hit") and aircraft.has_method("get_velocity_vector_kmh"):
-				ai_targets.append(aircraft)
-		if not ai_targets.has(player):
-			ai_targets.append(player)
-		_new_radar.call("set_targets", ai_targets)
+		var provided_radar := side_options.get("new_radar") as Node
+		if provided_radar != null and is_instance_valid(provided_radar):
+			_new_radar = provided_radar
+		else:
+			_new_radar = _world.get_node_or_null("AIRadarSystem_" + str(enemy.name))
+			if _new_radar == null:
+				_new_radar = RADAR_SYSTEM_SCRIPT.new()
+				_new_radar.name = "AIRadarSystem_" + str(enemy.name)
+				_new_radar.set("player_path", NodePath("../" + str(enemy.name)))
+				_new_radar.set("accept_input", false)
+				# EnemyFighter._ready() creates the AI while the World is still setting
+				# up its children; defer the radar node insertion.
+				_world.add_child.call_deferred(_new_radar)
+			var ai_targets: Array = []
+			for child in _world.get_children():
+				var aircraft := child as Node2D
+				if aircraft == null or aircraft == enemy or not is_instance_valid(aircraft):
+					continue
+				if _team_id != "" and str(aircraft.get("team_id")) == _team_id:
+					continue
+				if aircraft.has_method("take_hit") and aircraft.has_method("get_velocity_vector_kmh"):
+					ai_targets.append(aircraft)
+			if not ai_targets.has(player):
+				ai_targets.append(player)
+			_new_radar.call("set_targets", ai_targets)
 	if _enemy_missiles != null and _enemy_missiles.has_method("use_new_radar"):
 		_enemy_missiles.call("use_new_radar", _new_radar)
 	_difficulty = clampi(int(enemy.get("ai_difficulty_index")), 0, 3)
@@ -357,6 +379,8 @@ func _ensure_alive_focus() -> void:
 		var candidate := child as Node2D
 		if candidate == null or candidate == enemy or not is_instance_valid(candidate):
 			continue
+		if _team_id != "" and str(candidate.get("team_id")) == _team_id:
+			continue
 		if not candidate.has_method("take_hit") or not candidate.has_method("get_velocity_vector_kmh"):
 			continue
 		if not bool(candidate.get("alive")):
@@ -404,6 +428,8 @@ func _update_gunfight_targets() -> void:
 	for child in _world.get_children():
 		var candidate := child as Node2D
 		if candidate == null or candidate == enemy or not is_instance_valid(candidate):
+			continue
+		if _team_id != "" and str(candidate.get("team_id")) == _team_id:
 			continue
 		if not candidate.has_method("take_hit") or not candidate.has_method("get_velocity_vector_kmh"):
 			continue
@@ -512,7 +538,7 @@ func _update_sensors(delta: float) -> void:
 	var was_visual := _was_visual_last_tick
 	_was_visual_last_tick = _visual_active
 	if _use_new_ai:
-		# Experimental new mechanics: radar levels 1/2/4 and AI-owned radar.
+		# New mechanics: radar levels 1/2/4 and AI-owned radar.
 		_refresh_new_radar_sensor(delta)
 		# White RWR warning: any other aircraft's radar currently has this AI
 		# locked as its fourth target. All-aspect.
@@ -543,27 +569,26 @@ func _update_sensors(delta: float) -> void:
 		_white_warning = bool(player.get("radar_locked"))
 	if _white_warning:
 		_last_warning_dir = to_player.normalized()
-	# Red incoming active-radar missile warnings (player-owned missiles only).
+	# Red incoming active-radar missile warnings (all hostile launchers).
 	var active_ids: Dictionary = {}
-	if _player_missiles != null and _player_missiles.has_method("get_alive_missiles"):
-		for m in _player_missiles.call("get_alive_missiles"):
-			if not is_instance_valid(m) or not bool(m.get("alive")):
-				continue
-			if not m.has_method("is_active_radar_threat") or not bool(m.call("is_active_radar_threat")):
-				continue
-			var id := int(m.get_instance_id())
-			active_ids[id] = m
-			if not _red_warnings.has(id):
-				if _use_new_ai:
-					_red_warnings[id] = _build_new_warning_info(m)
-				else:
-					var esc := false
-					if _player_aircraft_known and _escape_distance_km > 0.0:
-						var known := _tracking_target_info()
-						if bool(known["known"]):
-							var d_km := enemy.global_position.distance_to(known["position"]) / GameUnits.PIXELS_PER_KM
-							esc = d_km > AIMath.ESCAPE_SELECTION_RATIO * _escape_distance_km
-					_red_warnings[id] = {"missile": m, "onset": _time, "escape_preferred": esc}
+	for m in _collect_incoming_missiles():
+		if not is_instance_valid(m) or not bool(m.get("alive")):
+			continue
+		if not m.has_method("is_active_radar_threat") or not bool(m.call("is_active_radar_threat")):
+			continue
+		var id := int(m.get_instance_id())
+		active_ids[id] = m
+		if not _red_warnings.has(id):
+			if _use_new_ai:
+				_red_warnings[id] = _build_new_warning_info(m)
+			else:
+				var esc := false
+				if _player_aircraft_known and _escape_distance_km > 0.0:
+					var known := _tracking_target_info()
+					if bool(known["known"]):
+						var d_km := enemy.global_position.distance_to(known["position"]) / GameUnits.PIXELS_PER_KM
+						esc = d_km > AIMath.ESCAPE_SELECTION_RATIO * _escape_distance_km
+				_red_warnings[id] = {"missile": m, "onset": _time, "escape_preferred": esc}
 	# Remove ended warnings and harmless markers for them.
 	for id in _red_warnings.keys():
 		if not active_ids.has(id):
@@ -595,6 +620,21 @@ func _update_sensors(delta: float) -> void:
 				_apply_cheat_hint()
 	# Missile effectiveness + own approach binary trend.
 	_update_missile_trends(delta)
+
+
+func _collect_incoming_missiles() -> Array:
+	var result: Array = []
+	var managers: Array = []
+	if not _incoming_missile_managers.is_empty():
+		managers = _incoming_missile_managers
+	elif _player_missiles != null:
+		managers = [_player_missiles]
+	for manager in managers:
+		if manager == null or not is_instance_valid(manager) or not manager.has_method("get_alive_missiles"):
+			continue
+		for missile in manager.call("get_alive_missiles"):
+			result.append(missile)
+	return result
 
 
 func _identify_player() -> void:
@@ -756,6 +796,9 @@ func _incoming_radar_lock_exists() -> bool:
 		return false
 	for child in _world.get_children():
 		if child == _new_radar or not child.has_method("get_fourth_target"):
+			continue
+		var radar_owner := child.get("_player") as Node2D
+		if radar_owner != null and radar_owner != enemy and _team_id != "" and str(radar_owner.get("team_id")) == _team_id:
 			continue
 		if child.call("get_fourth_target") == enemy:
 			return true
@@ -1277,7 +1320,7 @@ func _tick_attack(delta: float) -> void:
 	var distance_km := to_target.length() / GameUnits.PIXELS_PER_KM
 	var target_angle := to_target.angle() if to_target.length_squared() > 0.0001 else _current_forward_angle()
 	var effective := _effective_missile_count_for(player)
-	## Experimental new AI: one effective missile per bound target. Legacy
+	## New AI: one effective missile per bound target. Legacy
 	## Classic keeps its original two-effective-missile standoff/control rule.
 	var effective_goal := 1 if _use_new_ai else 2
 	var side_on := false
@@ -1629,7 +1672,11 @@ func _update_three_nine_chaff(delta: float) -> void:
 	if _chaff_round_active:
 		_chaff_release_timer -= delta
 		if _chaff_release_timer <= 0.0:
-			var deployed := bool(_chaff.call(_chaff_deploy_method))
+			var deployed := false
+			if _chaff_deploy_method == "try_deploy_owner":
+				deployed = bool(_chaff.call(_chaff_deploy_method, _chaff_owner))
+			else:
+				deployed = bool(_chaff.call(_chaff_deploy_method))
 			if deployed:
 				_chaff_round_remaining -= 1
 				_chaff_release_timer = 0.5

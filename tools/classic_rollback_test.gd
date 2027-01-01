@@ -49,23 +49,23 @@ func _run() -> void:
 	var player := world.get_node("PlayerFighter") as Node2D
 	var enemy := world.get_node("EnemyFighter") as Node2D
 	var ai: Node = enemy.get("ai_controller")
-	_check(GameConfig.new_mechanics_classic_mode == false, "default Classic/Quickstart keeps the experimental new-mechanics flag OFF")
-	_check(world.get_node_or_null("RadarSystem") == null, "default Classic does not mount the player new RadarSystem")
-	_check(world.get_node_or_null("RadarMarksWorld") == null and world.get_node_or_null("RadarRwrHud") == null, "default Classic has no new radar HUD/RWR nodes")
-	_check(world.get_node_or_null("AIRadarSystem_EnemyFighter") == null, "default Classic enemy AI does not create an AI RadarSystem")
-	_check(ai.get("_new_radar") == null and bool(ai.get("_use_new_ai")) == false, "default Classic EnemyAI runs the legacy single-target radar path")
-	_check(world.get_node("MissileManager").get("_new_radar") == null and world.get_node("EnemyMissileManager").get("_new_radar") == null, "default Classic player and enemy missile managers keep the legacy tracker")
+	_check(GameConfig.new_mechanics_classic_mode == false, "legacy rollback (flag OFF) keeps the old-mechanics path")
+	_check(world.get_node_or_null("RadarSystem") == null, "legacy rollback does not mount the player new RadarSystem")
+	_check(world.get_node_or_null("RadarMarksWorld") == null and world.get_node_or_null("RadarRwrHud") == null, "legacy rollback has no new radar HUD/RWR nodes")
+	_check(world.get_node_or_null("AIRadarSystem_EnemyFighter") == null, "legacy rollback enemy AI does not create an AI RadarSystem")
+	_check(ai.get("_new_radar") == null and bool(ai.get("_use_new_ai")) == false, "legacy rollback EnemyAI runs the legacy single-target radar path")
+	_check(world.get_node("MissileManager").get("_new_radar") == null and world.get_node("EnemyMissileManager").get("_new_radar") == null, "legacy rollback player and enemy missile managers keep the legacy tracker")
 	var old_lock := classic.get_node_or_null("LockHud") as CanvasItem
 	var old_rwr := world.get_node_or_null("RwrHud") as CanvasItem
 	var old_bearing := world.get_node_or_null("LockBearing") as CanvasItem
-	_check(old_lock != null and old_lock.visible and old_lock.is_processing(), "default Classic LockHud is visible")
-	_check(old_rwr != null and old_rwr.visible and old_rwr.is_processing(), "default Classic legacy RwrHud is visible")
-	_check(old_bearing != null and old_bearing.visible and old_bearing.is_processing(), "default Classic LockBearing is visible")
-	_check(world.get_node_or_null("TargetTracker") != null and world.get_node_or_null("TargetTracker").is_physics_processing(), "default Classic uses the legacy TargetTracker")
+	_check(old_lock != null and old_lock.visible and old_lock.is_processing(), "legacy rollback LockHud is visible")
+	_check(old_rwr != null and old_rwr.visible and old_rwr.is_processing(), "legacy rollback RwrHud is visible")
+	_check(old_bearing != null and old_bearing.visible and old_bearing.is_processing(), "legacy rollback LockBearing is visible")
+	_check(world.get_node_or_null("TargetTracker") != null and world.get_node_or_null("TargetTracker").is_physics_processing(), "legacy rollback uses the legacy TargetTracker")
 	classic.queue_free()
 	await _frames(2)
 
-	# Experimental mode flag: full new radar + AI + new RWR.
+	# Explicit new-mechanics flag: same full path now used by formal Classic.
 	_set_base_flags()
 	GameConfig.new_mechanics_classic_mode = true
 	var experimental: Control = await _new_scene()

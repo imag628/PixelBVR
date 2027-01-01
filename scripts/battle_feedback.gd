@@ -21,21 +21,29 @@ func _ready() -> void:
 	_ui_shake = get_node_or_null(ui_shake_path)
 	_destroyed_notice = get_node_or_null(destroyed_notice_path) as Control
 	var enemy := get_node_or_null(enemy_path)
-	if enemy != null and enemy.has_signal("destroyed"):
-		enemy.connect("destroyed", Callable(self, "_on_enemy_destroyed"))
-	else:
-		push_warning("BattleFeedback: enemy / destroyed signal not found")
 	var player := get_node_or_null(player_path)
-	if player != null and player.has_signal("destroyed"):
-		player.connect("destroyed", Callable(self, "_on_player_destroyed"))
-	else:
-		push_warning("BattleFeedback: player / destroyed signal not found")
+	# 5v5: SquadBattleController calls play_aircraft_destruction for every unit
+	# exactly once; only the human's incoming-cannon hit shake stays here.
+	if not GameConfig.five_v_five_mode:
+		if enemy != null and enemy.has_signal("destroyed"):
+			enemy.connect("destroyed", Callable(self, "_on_enemy_destroyed"))
+		else:
+			push_warning("BattleFeedback: enemy / destroyed signal not found")
+		if player != null and player.has_signal("destroyed"):
+			player.connect("destroyed", Callable(self, "_on_player_destroyed"))
+		else:
+			push_warning("BattleFeedback: player / destroyed signal not found")
 	if player != null and player.has_signal("cannon_hit_taken"):
 		player.connect("cannon_hit_taken", Callable(self, "_on_player_cannon_hit"))
 
 
 func _on_enemy_destroyed(world_position: Vector2) -> void:
 	play_aircraft_destruction(world_position)
+	show_target_destroyed_notice()
+
+
+## 5v5 calls this only when the human player gets an enemy kill credit.
+func show_target_destroyed_notice() -> void:
 	if _destroyed_notice != null and is_instance_valid(_destroyed_notice):
 		_destroyed_notice.call("show_notice")
 

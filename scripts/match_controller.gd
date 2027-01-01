@@ -26,6 +26,12 @@ const RADAR_TEST_ENEMY_KM: Array[Vector2] = [
 	Vector2(50.0, 32.0), Vector2(56.0, 50.0), Vector2(46.0, 68.0),
 ]
 const RADAR_TEST_CRUISE_KMH := 700.0
+## 5 VS 5 formation: five aircraft per team, vertical spacing 12 km, team
+## centre random in 32..68 km (keeps the ±24 km wing rows inside 8..92 km).
+const FIVE_TEAM_CENTER_MIN_KM := 32.0
+const FIVE_TEAM_CENTER_MAX_KM := 68.0
+const FIVE_ROW_OFFSETS_KM: Array[float] = [-24.0, -12.0, 0.0, 12.0, 24.0]
+const FIVE_BLUE_WING_OFFSETS_KM: Array[float] = [-24.0, -12.0, 12.0, 24.0]
 
 @export var randomize_spawns: bool = true
 ## Local PvP owns its own PLAYER 1/2 WINS overlay; disable this single-player
@@ -47,6 +53,10 @@ var _touch_controls: Control
 var _extra_enemies: Array[Node2D] = []
 var _new_radar_system: Node
 var _enemy_radar_systems: Array[Node] = []
+var _five_roster_blue_ids: Array = []
+var _five_roster_red_ids: Array = []
+var _five_ai_difficulties: Array[int] = []
+var _five_y_center_km: float = 50.0
 
 
 func _enter_tree() -> void:
@@ -54,6 +64,14 @@ func _enter_tree() -> void:
 	var enemy := get_node_or_null("BattleView/BattleViewport/World/EnemyFighter") as Node2D
 	if player == null or enemy == null:
 		return
+	if bool(GameConfig.five_v_five_mode):
+		_prepare_five_v_five_battle(player, enemy)
+		return
+	# The legacy/AI-vs-AI/radar-test/LAN/PvP paths are not Classic 1v1.
+	# Clear the promoted new-Classic flag explicitly even if the scene is
+	# launched directly (bypassing the menu).
+	if _is_ai_vs_ai_mode() or _is_radar_test_mode() or LanNetwork.match_active() or has_meta("pvp_shared_world"):
+		GameConfig.new_mechanics_classic_mode = false
 	if LanNetwork.match_active():
 		# LAN stage 2: right-side fighter is the remote human, not AI. The
 		# LanBattle node drives it from received client input on the host.
@@ -70,13 +88,13 @@ func _enter_tree() -> void:
 	var ai_id := str(GameConfig.selected_ai_aircraft_id)
 	if GameConfig.selected_player_aircraft_official and not GameConfig.get_official_aircraft(player_id).is_empty():
 		var player_alias := "__official_player__" + player_id
-		GameConfig.register_runtime_aircraft_alias(player_alias, GameConfig.get_official_aircraft(player_id))
+		GameConfig.register_runtime_aircraft_alias(player_alias, GameConfig.get_official_aircraft(player_id), true)
 		player_id = player_alias
 	elif not available.has(player_id):
 		player_id = GameConfig.DEFAULT_AIRCRAFT_ID
 	if GameConfig.selected_ai_aircraft_official and not GameConfig.get_official_aircraft(ai_id).is_empty():
 		var ai_alias := "__official_ai__" + ai_id
-		GameConfig.register_runtime_aircraft_alias(ai_alias, GameConfig.get_official_aircraft(ai_id))
+		GameConfig.register_runtime_aircraft_alias(ai_alias, GameConfig.get_official_aircraft(ai_id), true)
 		ai_id = ai_alias
 	elif not available.has(ai_id):
 		ai_id = GameConfig.DEFAULT_AIRCRAFT_ID
@@ -127,6 +145,9 @@ func _ready() -> void:
 	_player = get_node_or_null("BattleView/BattleViewport/World/PlayerFighter") as Node2D
 	_battle_view = get_node_or_null("BattleView") as Control
 	_touch_controls = get_node_or_null("TouchControls") as Control
+	if bool(GameConfig.five_v_five_mode):
+		_start_five_v_five_runtime()
+		return
 	if LanNetwork.match_active():
 		var lan_battle: Node = load("res://scripts/lan_battle.gd").new()
 		lan_battle.name = "LanBattle"
@@ -179,9 +200,10 @@ func _is_radar_test_mode() -> bool:
 
 
 func _should_use_formal_new_player_radar() -> bool:
-	## Only Debug -> NEW CLASSIC 1V1 uses the experimental new player radar.
-	## Normal Classic / Quickstart are restored to the legacy radar + AI.
-	## AI VS AI / LAN / local PvP also stay on the legacy radar.
+	## Formal Classic 1v1 (Quickstart / Solo) now promotes the new player radar
+	## + new AI path from Debug -> NEW CLASSIC. LAN, local PvP, RADAR TEST and
+	## AI VS AI still keep the legacy path. The flag can be cleared for the
+	## legacy regression fallback.
 	if not bool(GameConfig.new_mechanics_classic_mode):
 		return false
 	if _is_radar_test_mode():
@@ -199,6 +221,82 @@ func _should_use_formal_new_player_radar() -> bool:
 
 func _km_position(km: Vector2) -> Vector2:
 	return Vector2(GameUnits.km_to_world_pixels(km.x), GameUnits.km_to_world_pixels(km.y))
+
+
+func _five_official_aliases() -> Dictionary:
+	## Registers one battle-scoped official alias per official aircraft. All 9
+	## AI picks use these canonical snapshots, never modified local entries.
+	var aliases: Dictionary = {}
+	var official_ids: Array = GameConfig.get_official_aircraft_ids()
+	for raw_id in official_ids:
+		var official_id := str(raw_id)
+		var alias_id := "__official_squad__" + official_id
+		GameConfig.register_runtime_aircraft_alias(alias_id, GameConfig.get_official_aircraft(official_id), true)
+		aliases[official_id] = alias_id
+	return aliases
+
+
+func _five_weighted_difficulty(rng: RandomNumberGenerator) -> int:
+	## 5v5 AI: FullSim or ExPower, 50/50, independently per AI.
+	return 2 if rng.randi_range(0, 1) == 0 else 3
+
+
+func _prepare_five_v_five_battle(player: Node2D, enemy: Node2D) -> void:
+	## Runs before either base fighter _ready. Only BLUE 1 (PlayerFighter) and
+	## RED 1 (EnemyFighter) are scene-authored; SquadBattleController clones the
+	## other 8 after ready. Base EnemyFighter must not create its legacy AI.
+	GameConfig.clear_runtime_aircraft_aliases()
+	var official_aliases := _five_official_aliases()
+	var available: Array = GameConfig.get_aircraft_ids()
+	var player_id := str(GameConfig.selected_player_aircraft_id)
+	if GameConfig.selected_player_aircraft_official and not GameConfig.get_official_aircraft(player_id).is_empty():
+		var player_alias := "__official_player__" + player_id
+		GameConfig.register_runtime_aircraft_alias(player_alias, GameConfig.get_official_aircraft(player_id), true)
+		player_id = player_alias
+	elif not available.has(player_id):
+		player_id = GameConfig.DEFAULT_AIRCRAFT_ID
+	player.set("aircraft_id", player_id)
+	enemy.set("ai_enabled", false)
+	enemy.set("ai_controlled", true)
+	# Existing player cannon loads its aircraft JSON from this export too.
+	var player_cannon := get_node_or_null("BattleView/BattleViewport/World/CannonManager")
+	if player_cannon != null:
+		player_cannon.set("aircraft_id", player_id)
+	var rng := RandomNumberGenerator.new()
+	if spawn_seed == 0:
+		rng.randomize()
+	else:
+		rng.seed = spawn_seed
+	_five_y_center_km = rng.randf_range(FIVE_TEAM_CENTER_MIN_KM, FIVE_TEAM_CENTER_MAX_KM)
+	var pool: Array = official_aliases.values() if not official_aliases.is_empty() else available
+	_five_roster_blue_ids = [player_id]
+	_five_roster_red_ids = []
+	for _i in range(4):
+		_five_roster_blue_ids.append(str(pool[rng.randi_range(0, pool.size() - 1)]))
+	for _i in range(5):
+		_five_roster_red_ids.append(str(pool[rng.randi_range(0, pool.size() - 1)]))
+	_five_ai_difficulties = []
+	for _i in range(9):
+		_five_ai_difficulties.append(_five_weighted_difficulty(rng))
+	var red_first_id := str(_five_roster_red_ids[0])
+	enemy.set("aircraft_id", red_first_id)
+	# Set the two scene-authored aircraft now so the camera's _ready sees the
+	# final player spawn. The controller positions the clones when it creates them.
+	var center_y_px := GameUnits.km_to_world_pixels(_five_y_center_km)
+	player.position = Vector2(GameUnits.km_to_world_pixels(10.0), center_y_px)
+	player.rotation = _rotation_facing_center(player.position)
+	enemy.position = Vector2(GameUnits.km_to_world_pixels(90.0), center_y_px + GameUnits.km_to_world_pixels(-24.0))
+	enemy.rotation = _rotation_facing_center(enemy.position)
+
+
+func _start_five_v_five_runtime() -> void:
+	var squad: Node = load("res://scripts/squad_battle_controller.gd").new()
+	squad.name = "SquadBattleController"
+	squad.set("blue_aircraft_ids", _five_roster_blue_ids.duplicate())
+	squad.set("red_aircraft_ids", _five_roster_red_ids.duplicate())
+	squad.set("ai_difficulties", _five_ai_difficulties.duplicate())
+	squad.set("spawn_y_km", _five_y_center_km)
+	add_child(squad)
 
 
 func _rotation_facing_point(from_position: Vector2, to_position: Vector2) -> float:
@@ -373,6 +471,9 @@ func _mount_new_radar_visuals(rwr_sources: Array, mount_rwr: bool) -> void:
 		rwr.set("z_index", 10)
 		world.add_child(rwr)
 		rwr.call("set_sources", rwr_sources)
+		var battle_audio := get_node_or_null("BattleAudio")
+		if battle_audio != null and battle_audio.has_method("attach_rwr_audio_source"):
+			battle_audio.call("attach_rwr_audio_source", rwr)
 	var readout := RADAR_READOUT_SCRIPT.new()
 	readout.name = "RadarReadoutHud"
 	readout.set("player_path", NodePath("../BattleView/BattleViewport/World/PlayerFighter"))

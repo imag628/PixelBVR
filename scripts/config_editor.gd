@@ -18,6 +18,7 @@ const AIRCRAFT_META := {
 	"flight.empty_ab_acceleration_kmh_s": {"kind": "float", "min": 0.01, "max": 500.0, "desc": "空挂加力加速度（km/h/s）"},
 	"flight.dry_top_speed_kmh": {"kind": "float", "min": 1.0, "max": 10000.0, "desc": "干推力极速（km/h）"},
 	"flight.ab_top_speed_kmh": {"kind": "float", "min": 1.0, "max": 10000.0, "desc": "加力极速（km/h）"},
+	"flight.wave_drag_coeff": {"kind": "float", "min": 0.0, "max": 20.0, "desc": "超音速波阻系数（0 关闭）"},
 	"flight.max_g": {"kind": "float", "min": 0.1, "max": 30.0, "desc": "最大可用过载（G）"},
 	"flight.lift_corner_speed_kmh": {"kind": "float", "min": 1.0, "max": 10000.0, "desc": "最大升力拐点速度（km/h）"},
 	"flight.low_speed_turn_rate_cap_deg_s": {"kind": "float", "min": 0.1, "max": 360.0, "desc": "低速转向角速度上限（°/s）"},
@@ -28,8 +29,7 @@ const AIRCRAFT_META := {
 	"loadout.missile_id": {"kind": "string", "nonempty": true, "missile_ref": true, "desc": "默认挂载导弹 ID"},
 	"loadout.full_load_mass_increase": {"kind": "float", "min": 0.0, "max": 1.0, "desc": "满挂质量增加比例"},
 	"loadout.full_load_ab_top_speed_kmh": {"kind": "float", "min": 1.0, "max": 10000.0, "desc": "满挂加力极速（km/h）"},
-	"defense.cannon_max_hits": {"kind": "int", "min": 1.0, "max": 100.0, "desc": "机炮可承受命中数"},
-	"defense.cannon_reset_seconds": {"kind": "float", "min": 0.01, "max": 600.0, "desc": "机炮命中恢复间隔（秒）"},
+	"defense.hit_points": {"kind": "int", "min": 1.0, "max": 1000000.0, "desc": "机体血量（机炮伤害累计，归零击毁）"},
 	"cannon.fire_rate_per_second": {"kind": "float", "min": 0.1, "max": 1000.0, "desc": "机炮射速（发/秒）"},
 	"cannon.max_ammo": {"kind": "int", "min": 1.0, "max": 100000.0, "desc": "机炮最大弹药量"},
 	"cannon.burst_duration_seconds": {"kind": "float", "min": 0.01, "max": 100.0, "desc": "持续射击满热时间（秒）"},
@@ -37,8 +37,14 @@ const AIRCRAFT_META := {
 	"cannon.reload_seconds": {"kind": "float", "min": 0.01, "max": 1000.0, "desc": "机炮装填时间（秒）"},
 	"cannon.muzzle_speed_kmh": {"kind": "float", "min": 1.0, "max": 20000.0, "desc": "炮口初速（km/h）"},
 	"cannon.bullet_lifetime_seconds": {"kind": "float", "min": 0.01, "max": 60.0, "desc": "机炮子弹存活时间（秒）"},
+	"cannon.damage_per_hit": {"kind": "float", "min": 0.01, "max": 1000000.0, "desc": "机炮单发伤害"},
 	"radar.search_range_km": {"kind": "float", "min": 0.1, "max": 1000.0, "desc": "雷达搜索距离（km）"},
 	"radar.search_half_angle_deg": {"kind": "float", "min": 1.0, "max": 180.0, "desc": "雷达搜索半角（°）"},
+	"radar.required_dv_min_kmh": {"kind": "float", "min": 0.0, "max": 1000000.0, "desc": "近距实际门限下限（q=1 无箔条，km/h）"},
+	"radar.required_dv_max_kmh": {"kind": "float", "min": 0.0, "max": 1000000.0, "desc": "远距实际门限上限（q=1 无箔条，km/h）"},
+	"radar.track_seconds": {"kind": "float", "min": 0.01, "max": 600.0, "desc": "雷达升二级连续满足时长（秒）"},
+	"radar.drop_seconds": {"kind": "float", "min": 0.01, "max": 600.0, "desc": "雷达低质量降回一级时长（秒）"},
+	"rcs": {"kind": "float", "min": 0.05, "max": 5.0, "desc": "雷达特征（RCS 质量系数，1 为基准；越高越容易被跟踪）"},
 	"countermeasures.chaff_charges": {"kind": "int", "min": 0.0, "max": 1000.0, "desc": "箔条初始数量"},
 	"countermeasures.chaff_replenish_seconds": {"kind": "float", "min": 0.0, "max": 600.0, "desc": "箔条补充间隔（秒，0 关闭）"},
 }
@@ -218,6 +224,9 @@ static func validate_all(list: int, entries: Array[Dictionary]) -> Dictionary:
 	if list == 1:
 		_require_min_le_max(entries, "lock_quality.quality_roll_min", "lock_quality.quality_roll_max")
 		_require_min_le_max(entries, "lock_quality.required_dv_min_kmh", "lock_quality.required_dv_max_kmh")
+	elif list == 0:
+		_require_min_le_max(entries, "radar.required_dv_min_kmh", "radar.required_dv_max_kmh")
+	if list == 1 or list == 0:
 		if first_index < 0:
 			for i in range(entries.size()):
 				var entry: Dictionary = entries[i]

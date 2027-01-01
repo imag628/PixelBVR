@@ -100,6 +100,9 @@ const AIRCRAFTS_ACTION_INSET_X := 28.0
 const AIRCRAFTS_ACTION_NAME_GAP := 24.0
 const AIRCRAFTS_WHEEL_STEP := 110.0
 const AIRCRAFTS_BACK_RECT := Rect2(440.0, 1268.0, 520.0, 88.0)
+## Generic aircraft picker shared by Solo, Debug, LAN and PvP selectors.
+const AIRCRAFT_PICKER_TITLE := "SELECT AIRCRAFT"
+const AIRCRAFT_PICKER_HINT := "CLICK AIRCRAFT TO SELECT   ·   ESC TO CANCEL"
 const AIRCRAFTS_SWITCH_RECT := Rect2(2050.0, 1272.0, 430.0, 88.0)
 ## CONFIG editor: two-line parameter rows on the left, right-aligned value boxes.
 const CONFIG_TITLE_ORIGIN := Vector2(80.0, 62.0)
@@ -168,6 +171,8 @@ var _selected: int = 0
 var _page: int = Page.MAIN
 var _difficulty_index: int = 1
 var _solo_hover: String = ""
+## SOLO page mode: "1v1" (existing) or "5v5" (replaces the old planned NvN).
+var _solo_mode: String = "1v1"
 var _pvp_hover: String = ""
 var _pvp_key_waiting_player: int = -1
 var _pvp_key_waiting_action: String = ""
@@ -182,14 +187,21 @@ var _lan_ip_edit: LineEdit
 var _lan_port_edit: LineEdit
 var _lan_name_edit: LineEdit
 var _lan_ipv4_cache: Array[String] = []
-var _solo_pick_side: int = 0
 var _solo_pick_focus_list: int = 0
 var _solo_pick_selected: Array[int] = [0, 0]
 var _solo_pick_scrolls: Array[float] = [0.0, 0.0]
 var _solo_pick_hover_list: int = -1
 var _solo_pick_hover_index: int = -1
 var _solo_pick_back_hover: bool = false
-var _solo_pick_context: int = 0
+## Generic aircraft picker request. All entry points (Solo, Debug, LAN, PvP)
+## use the same page; callers only supply the current value, target caption
+## and the two callbacks that apply/cancel the choice.
+var _aircraft_picker_current_id: String = ""
+var _aircraft_picker_current_official: bool = true
+var _aircraft_picker_allow_custom: bool = true
+var _aircraft_picker_target_label: String = ""
+var _aircraft_picker_on_chosen: Callable
+var _aircraft_picker_on_cancel: Callable
 var _settings_focus: int = 0
 var _settings_dragging_volume: bool = false
 var _keys_focus: int = 0
@@ -299,7 +311,9 @@ func _visible_item_indices() -> Array:
 	for i in range(ITEMS.size()):
 		var item: Dictionary = ITEMS[i]
 		var item_id := str(item["id"])
-		if _is_android_early_layout() and (item_id == "aircrafts" or item_id == "lan"):
+		# Android now exposes LAN (INTERNET permission is set in the Android
+		# export preset). Aircrafts stays PC-only.
+		if _is_android_early_layout() and item_id == "aircrafts":
 			continue
 		if item_id == "debug" and not GameSettings.debug_mode:
 			continue
@@ -532,10 +546,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _page == Page.SOLO:
 			if key == KEY_ESCAPE or key == KEY_BACKSPACE:
 				_return_to_main()
+			elif key == KEY_LEFT or key == KEY_A or key == KEY_RIGHT or key == KEY_D:
+				_solo_mode = "5v5" if _solo_mode == "1v1" else "1v1"
+				_play_menu_click()
+				queue_redraw()
+				get_viewport().set_input_as_handled()
+				return
 			elif key == KEY_UP or key == KEY_W:
-				_cycle_difficulty(-1)
+				if _solo_mode == "1v1":
+					_cycle_difficulty(-1)
 			elif key == KEY_DOWN or key == KEY_S:
-				_cycle_difficulty(1)
+				if _solo_mode == "1v1":
+					_cycle_difficulty(1)
 			elif key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_SPACE:
 				_start_battle()
 			get_viewport().set_input_as_handled()
@@ -582,11 +604,19 @@ func _gui_input(event: InputEvent) -> void:
 	if _page == Page.SOLO:
 		if event is InputEventMouseMotion:
 			var hover := ""
+			for mode_id in ["1v1", "5v5"]:
+				if _solo_mode_rect(mode_id).has_point(event.position):
+					hover = "mode_" + mode_id
+					break
 			for side in range(2):
+				if side == 1 and _solo_mode == "5v5":
+					continue
 				if _solo_aircraft_rect(side).has_point(event.position):
 					hover = "aircraft_%d" % side
 					break
 			for i in range(DIFFICULTIES.size()):
+				if _solo_mode != "1v1":
+					break
 				if _solo_diff_rect(i).has_point(event.position):
 					hover = "diff_%d" % i
 					break
@@ -610,22 +640,29 @@ func _gui_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 			for side in range(2):
+				if side == 1 and _solo_mode == "5v5":
+					continue
 				if _solo_aircraft_rect(side).has_point(event.position):
 					_play_menu_click()
 					_open_solo_aircraft_picker(side)
 					get_viewport().set_input_as_handled()
 					return
-			if Rect2(440.0, 600.0, 420.0, 72.0).has_point(event.position):
-				# The active 1V1 mode entry: already selected, feedback only.
-				_play_menu_click()
-				get_viewport().set_input_as_handled()
-				return
+			for mode_id in ["1v1", "5v5"]:
+				if _solo_mode_rect(mode_id).has_point(event.position):
+					_solo_mode = mode_id
+					_solo_hover = "mode_" + mode_id
+					_play_menu_click()
+					queue_redraw()
+					get_viewport().set_input_as_handled()
+					return
 			if not _is_android_early_layout() and _solo_pvp_rect().has_point(event.position):
 				_play_menu_click()
 				_enter_pvp()
 				get_viewport().set_input_as_handled()
 				return
 			for i in range(DIFFICULTIES.size()):
+				if _solo_mode != "1v1":
+					break
 				if _solo_diff_rect(i).has_point(event.position):
 					_set_difficulty_index(i)
 					_solo_hover = "diff_%d" % i
@@ -1906,17 +1943,31 @@ func _set_difficulty_index(index: int) -> void:
 func _start_battle() -> void:
 	if _battle_start_pending:
 		return
+	if _solo_mode == "5v5":
+		_play_menu_click()
+		GameConfig.ai_vs_ai_mode = false
+		GameConfig.radar_test_mode = false
+		GameConfig.new_mechanics_classic_mode = false
+		GameConfig.five_v_five_mode = true
+		# AI aircraft and difficulty are re-rolled every match; do not overwrite
+		# the remembered Classic 1v1 difficulty.
+		_begin_battle(_difficulty_index, false)
+		return
 	_play_menu_click()
 	GameConfig.ai_vs_ai_mode = false
 	GameConfig.radar_test_mode = false
-	GameConfig.new_mechanics_classic_mode = false
+	GameConfig.new_mechanics_classic_mode = true
+	GameConfig.five_v_five_mode = false
 	_begin_battle(_difficulty_index)
 
 
 func _pick_random_aircraft_ids() -> void:
-	## Each side independently picks an available aircraft id (currently only
-	## f35a_current in the default JSON, so both sides are F-35A for now).
-	var ids := GameConfig.get_aircraft_ids()
+	## Each side independently picks an official aircraft id. Official battle
+	## aliases also carry the canonical official missile loadout.
+	var ids := GameConfig.get_official_aircraft_ids()
+	var use_official := not ids.is_empty()
+	if not use_official:
+		ids = GameConfig.get_aircraft_ids()
 	var player_id := GameConfig.DEFAULT_AIRCRAFT_ID
 	var ai_id := GameConfig.DEFAULT_AIRCRAFT_ID
 	if not ids.is_empty():
@@ -1926,19 +1977,20 @@ func _pick_random_aircraft_ids() -> void:
 		ai_id = str(ids[rng.randi_range(0, ids.size() - 1)])
 	GameConfig.selected_player_aircraft_id = player_id
 	GameConfig.selected_ai_aircraft_id = ai_id
-	GameConfig.selected_player_aircraft_official = false
-	GameConfig.selected_ai_aircraft_official = false
+	GameConfig.selected_player_aircraft_official = use_official
+	GameConfig.selected_ai_aircraft_official = use_official
 
 
 func _start_quickstart() -> void:
 	## Main menu Quickstart: straight into Classic 1v1. Each side independently
-	## picks a random available aircraft (currently only f35a_current); AI
-	## difficulty follows the last saved Classic 1v1 choice.
+	## picks a random official aircraft; AI difficulty follows the last saved
+	## Classic 1v1 choice.
 	if _battle_start_pending:
 		return
 	GameConfig.ai_vs_ai_mode = false
 	GameConfig.radar_test_mode = false
-	GameConfig.new_mechanics_classic_mode = false
+	GameConfig.new_mechanics_classic_mode = true
+	GameConfig.five_v_five_mode = false
 	_pick_random_aircraft_ids()
 	_difficulty_index = clampi(GameSettings.last_classic_1v1_difficulty_index, 0, DIFFICULTIES.size() - 1)
 	_begin_battle(_difficulty_index)
@@ -1954,6 +2006,7 @@ func _start_ai_vs_ai() -> void:
 	GameConfig.ai_vs_ai_mode = true
 	GameConfig.radar_test_mode = false
 	GameConfig.new_mechanics_classic_mode = false
+	GameConfig.five_v_five_mode = false
 	GameConfig.selected_player_aircraft_id = _debug_left_aircraft_id
 	GameConfig.selected_ai_aircraft_id = _debug_right_aircraft_id
 	GameConfig.selected_player_aircraft_official = _debug_left_aircraft_official
@@ -1971,6 +2024,7 @@ func _start_radar_test() -> void:
 	GameConfig.ai_vs_ai_mode = false
 	GameConfig.radar_test_mode = true
 	GameConfig.new_mechanics_classic_mode = false
+	GameConfig.five_v_five_mode = false
 	GameConfig.selected_player_aircraft_id = _debug_left_aircraft_id
 	GameConfig.selected_ai_aircraft_id = _debug_right_aircraft_id
 	GameConfig.selected_player_aircraft_official = _debug_left_aircraft_official
@@ -1981,13 +2035,15 @@ func _start_radar_test() -> void:
 
 func _start_new_mechanics_classic() -> void:
 	## Debug -> NEW CLASSIC: Classic 1v1 (human player left, enemy AI right,
-	## classic spawn/settlement) with the experimental new radar + new AI.
-	## Session-only; never the default formal mode until testing is approved.
+	## classic spawn/settlement) with the new radar + new AI. Formal Classic
+	## now defaults to this same path; this Debug entry is kept as a direct
+	## test shortcut.
 	if _battle_start_pending:
 		return
 	GameConfig.ai_vs_ai_mode = false
 	GameConfig.radar_test_mode = false
 	GameConfig.new_mechanics_classic_mode = true
+	GameConfig.five_v_five_mode = false
 	GameConfig.selected_player_aircraft_id = _debug_left_aircraft_id
 	GameConfig.selected_ai_aircraft_id = _debug_right_aircraft_id
 	GameConfig.selected_player_aircraft_official = _debug_left_aircraft_official
@@ -2031,7 +2087,13 @@ func _solo_back_rect() -> Rect2:
 
 
 func _solo_pvp_rect() -> Rect2:
-	return Rect2(440.0, 688.0, 420.0, 64.0)
+	return Rect2(440.0, 760.0, 420.0, 80.0)
+
+
+func _solo_mode_rect(mode_id: String) -> Rect2:
+	if mode_id == "1v1":
+		return Rect2(440.0, 596.0, 520.0, 76.0)
+	return Rect2(440.0, 688.0, 520.0, 64.0)
 
 
 func _pvp_p1_rect() -> Rect2:
@@ -2108,28 +2170,14 @@ func _solo_effective_selection_list(side: int) -> int:
 
 
 func _picker_current_id() -> String:
-	if _solo_pick_context == 2:
-		return LanNetwork.get_local_aircraft_id()
-	if _solo_pick_context == 3:
-		return PvpConfig.p1_aircraft_id if _solo_pick_side == 0 else PvpConfig.p2_aircraft_id
-	if _solo_pick_context == 1:
-		return _debug_left_aircraft_id if _solo_pick_side == 0 else _debug_right_aircraft_id
-	return _solo_current_id(_solo_pick_side)
+	return _aircraft_picker_current_id
 
 
 func _picker_current_official_flag() -> bool:
-	if _solo_pick_context == 2:
-		return true
-	if _solo_pick_context == 3:
-		return PvpConfig.p1_aircraft_official if _solo_pick_side == 0 else PvpConfig.p2_aircraft_official
-	if _solo_pick_context == 1:
-		return _debug_left_aircraft_official if _solo_pick_side == 0 else _debug_right_aircraft_official
-	return _solo_current_official_flag(_solo_pick_side)
+	return _aircraft_picker_current_official
 
 
 func _picker_effective_selection_list() -> int:
-	if _solo_pick_context == 2:
-		return 0
 	var id := _picker_current_id()
 	if _picker_current_official_flag() and not GameConfig.get_official_aircraft(id).is_empty():
 		return 0
@@ -2137,7 +2185,7 @@ func _picker_effective_selection_list() -> int:
 
 
 func _solo_pick_ids(list: int) -> Array:
-	if _solo_pick_context == 2 and list == 1:
+	if list == 1 and not _aircraft_picker_allow_custom:
 		return []
 	if list == 0:
 		return GameConfig.get_official_aircraft_ids()
@@ -2217,18 +2265,75 @@ func _solo_pick_ensure_visible(list: int, index: int) -> void:
 
 
 func _open_solo_aircraft_picker(side: int, context: int = 0) -> void:
-	_solo_pick_context = clampi(context, 0, 3)
-	_solo_pick_side = clampi(side, 0, 1)
+	## Compatibility entry point used by every existing selector. It only
+	## prepares the request; the page itself is the generic picker below.
+	side = clampi(side, 0, 1)
+	var current_id := ""
+	var current_official := true
+	var allow_custom := true
+	var target_label := ""
+	var on_chosen: Callable
+	var on_cancel: Callable
+	match context:
+		2:
+			current_id = LanNetwork.get_local_aircraft_id()
+			current_official = true
+			allow_custom = false  # LAN protocol exchanges official aircraft ids only.
+			target_label = "FOR LAN PLAYER AIRCRAFT  ·  OFFICIAL ONLY"
+			on_chosen = Callable(self, "_picker_choose_lan")
+			on_cancel = Callable(self, "_picker_cancel_lan")
+		3:
+			if side == 0:
+				current_id = PvpConfig.p1_aircraft_id
+				current_official = PvpConfig.p1_aircraft_official
+				target_label = "FOR PVP PLAYER 1 AIRCRAFT"
+			else:
+				current_id = PvpConfig.p2_aircraft_id
+				current_official = PvpConfig.p2_aircraft_official
+				target_label = "FOR PVP PLAYER 2 AIRCRAFT"
+			on_chosen = Callable(self, "_picker_choose_pvp").bind(side)
+			on_cancel = Callable(self, "_picker_cancel_pvp")
+		1:
+			if side == 0:
+				current_id = _debug_left_aircraft_id
+				current_official = _debug_left_aircraft_official
+				target_label = "FOR LEFT AI AIRCRAFT"
+			else:
+				current_id = _debug_right_aircraft_id
+				current_official = _debug_right_aircraft_official
+				target_label = "FOR RIGHT AI AIRCRAFT"
+			on_chosen = Callable(self, "_picker_choose_debug").bind(side)
+			on_cancel = Callable(self, "_picker_cancel_debug").bind(side)
+		_:
+			current_id = _solo_current_id(side)
+			current_official = _solo_current_official_flag(side)
+			target_label = "FOR PLAYER AIRCRAFT" if side == 0 else "FOR AI AIRCRAFT"
+			on_chosen = Callable(self, "_picker_choose_solo").bind(side)
+			on_cancel = Callable(self, "_picker_cancel_solo")
+	_open_aircraft_picker(current_id, current_official, allow_custom, target_label, on_chosen, on_cancel)
+
+
+func _open_aircraft_picker(current_id: String, current_official: bool, allow_custom: bool, target_label: String, on_chosen: Callable, on_cancel: Callable) -> void:
+	## The one generic aircraft-selection page. Callers provide only:
+	## current value/badge, optional custom-list availability, the caption and
+	## callbacks. Title, hint, layout, list interaction and confirm keys are
+	## identical for every entry point.
+	_aircraft_picker_current_id = current_id
+	_aircraft_picker_current_official = current_official
+	_aircraft_picker_allow_custom = allow_custom
+	_aircraft_picker_target_label = target_label
+	_aircraft_picker_on_chosen = on_chosen
+	_aircraft_picker_on_cancel = on_cancel
 	_solo_pick_hover_list = -1
 	_solo_pick_hover_index = -1
 	_solo_pick_back_hover = false
-	var current_id := _picker_current_id()
+	var wanted_id := _picker_current_id()
 	var current_list := _picker_effective_selection_list()
 	for list in range(2):
 		var ids := _solo_pick_ids(list)
 		var index := 0
 		if list == current_list:
-			var found := ids.find(current_id)
+			var found := ids.find(wanted_id)
 			if found >= 0:
 				index = found
 		_solo_pick_selected[list] = clampi(index, 0, maxi(ids.size() - 1, 0))
@@ -2246,19 +2351,11 @@ func _close_solo_aircraft_picker() -> void:
 	_solo_pick_hover_list = -1
 	_solo_pick_hover_index = -1
 	_solo_pick_back_hover = false
-	if _solo_pick_context == 2:
-		_page = Page.LAN
-		_lan_hover = ""
-	elif _solo_pick_context == 3:
-		_page = Page.PVP
-		_pvp_hover = ""
-	elif _solo_pick_context == 1:
-		_page = Page.DEBUG
-		_debug_focus = 2 if _solo_pick_side == 0 else 4
-	else:
-		_page = Page.SOLO
-		_solo_hover = ""
-	_solo_pick_context = 0
+	var cancel_callback := _aircraft_picker_on_cancel
+	_aircraft_picker_on_chosen = Callable()
+	_aircraft_picker_on_cancel = Callable()
+	if cancel_callback.is_valid():
+		cancel_callback.call()
 	_sync_lan_edit_visibility()
 	queue_redraw()
 
@@ -2304,44 +2401,77 @@ func _choose_solo_aircraft(list: int, index: int) -> void:
 	if index < 0 or index >= ids.size():
 		return
 	var id := str(ids[index])
-	if _solo_pick_context == 2:
-		LanNetwork.request_local_aircraft(id)
-		_page = Page.LAN
-		_lan_hover = ""
-		_lan_status = ""
-	elif _solo_pick_context == 3:
-		if _solo_pick_side == 0:
-			PvpConfig.p1_aircraft_id = id
-			PvpConfig.p1_aircraft_official = list == 0
-		else:
-			PvpConfig.p2_aircraft_id = id
-			PvpConfig.p2_aircraft_official = list == 0
-		_page = Page.PVP
-		_pvp_hover = ""
-	elif _solo_pick_context == 1:
-		if _solo_pick_side == 0:
-			_debug_left_aircraft_id = id
-			_debug_left_aircraft_official = list == 0
-		else:
-			_debug_right_aircraft_id = id
-			_debug_right_aircraft_official = list == 0
-		_page = Page.DEBUG
-		_debug_focus = 2 if _solo_pick_side == 0 else 4
-	else:
-		if _solo_pick_side == 0:
-			GameConfig.selected_player_aircraft_id = id
-			GameConfig.selected_player_aircraft_official = list == 0
-		else:
-			GameConfig.selected_ai_aircraft_id = id
-			GameConfig.selected_ai_aircraft_official = list == 0
-		_page = Page.SOLO
-		_solo_hover = ""
+	var on_chosen := _aircraft_picker_on_chosen
+	if on_chosen.is_valid():
+		on_chosen.call(id, list == 0)
 	_play_menu_click()
-	_solo_pick_context = 0
+	_aircraft_picker_on_chosen = Callable()
+	_aircraft_picker_on_cancel = Callable()
 	_solo_pick_hover_list = -1
 	_solo_pick_hover_index = -1
 	_sync_lan_edit_visibility()
 	queue_redraw()
+
+
+func _picker_choose_solo(id: String, official: bool, side: int) -> void:
+	if side == 0:
+		GameConfig.selected_player_aircraft_id = id
+		GameConfig.selected_player_aircraft_official = official
+	else:
+		GameConfig.selected_ai_aircraft_id = id
+		GameConfig.selected_ai_aircraft_official = official
+	_page = Page.SOLO
+	_solo_hover = ""
+
+
+func _picker_cancel_solo() -> void:
+	_page = Page.SOLO
+	_solo_hover = ""
+
+
+func _picker_choose_debug(id: String, official: bool, side: int) -> void:
+	if side == 0:
+		_debug_left_aircraft_id = id
+		_debug_left_aircraft_official = official
+	else:
+		_debug_right_aircraft_id = id
+		_debug_right_aircraft_official = official
+	_page = Page.DEBUG
+	_debug_focus = 2 if side == 0 else 4
+
+
+func _picker_cancel_debug(side: int) -> void:
+	_page = Page.DEBUG
+	_debug_focus = 2 if side == 0 else 4
+
+
+func _picker_choose_pvp(id: String, official: bool, side: int) -> void:
+	if side == 0:
+		PvpConfig.p1_aircraft_id = id
+		PvpConfig.p1_aircraft_official = official
+	else:
+		PvpConfig.p2_aircraft_id = id
+		PvpConfig.p2_aircraft_official = official
+	_page = Page.PVP
+	_pvp_hover = ""
+
+
+func _picker_cancel_pvp() -> void:
+	_page = Page.PVP
+	_pvp_hover = ""
+
+
+func _picker_choose_lan(id: String, _official: bool) -> void:
+	LanNetwork.request_local_aircraft(id)
+	_page = Page.LAN
+	_lan_hover = ""
+	_lan_status = ""
+
+
+func _picker_cancel_lan() -> void:
+	_page = Page.LAN
+	_lan_hover = ""
+	_lan_status = ""
 
 
 func _gui_input_solo_aircraft(event: InputEvent) -> void:
@@ -2579,19 +2709,18 @@ func _draw_solo_aircraft_page() -> void:
 	var white := Color(0.94, 0.94, 0.94, 1.0)
 	var light := Color(0.72, 0.75, 0.80, 1.0)
 	var dim := Color(0.50, 0.53, 0.58, 1.0)
-	var side_name := "LAN" if _solo_pick_context == 2 else (("PLAYER" if _solo_pick_side == 0 else "AI") if _solo_pick_context == 0 else ("LEFT AI" if _solo_pick_side == 0 else "RIGHT AI"))
-	_draw_text(Loc.t("SELECT %s AIRCRAFT", [Loc.t(side_name)]), Vector2(80.0, 312.0), 5.0, white)
-	_draw_config_text_right("CLICK AIRCRAFT TO SELECT   ·   OFFICIAL ONLY   ·   ESC TO CANCEL" if _solo_pick_context == 2 else "CLICK AIRCRAFT TO SELECT   ·   ESC TO CANCEL", 2480.0, 330.0, 3.0, dim)
+	# One page for every aircraft-selection entry point. The title, hint,
+	# two-column layout, selection highlight and confirm keys never vary.
+	_draw_text(AIRCRAFT_PICKER_TITLE, Vector2(80.0, 312.0), 5.0, white)
+	_draw_config_text_right(AIRCRAFT_PICKER_HINT, 2480.0, 330.0, 3.0, dim)
+	_draw_text(_aircraft_picker_target_label, Vector2(80.0, 350.0), 3.0, light)
 	draw_line(Vector2(1280.0, 390.0), Vector2(1280.0, 1240.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
 	for list in range(2):
 		var view := _solo_pick_view_rect(list)
 		_draw_text("OFFICIAL AIRCRAFT" if list == 0 else "CUSTOM AIRCRAFT", Vector2(view.position.x, AIRCRAFTS_HEADER_Y), 6.0, white if list == _solo_pick_focus_list else light)
 		var count := _solo_pick_item_count(list)
 		if count == 0:
-			if _solo_pick_context == 2 and list == 1:
-				_draw_text("NOT AVAILABLE IN LAN", Vector2(view.position.x + AIRCRAFTS_NAME_PAD_X, view.position.y + 44.0), 3.5, dim)
-			else:
-				_draw_text("NO ENTRIES", Vector2(view.position.x + AIRCRAFTS_NAME_PAD_X, view.position.y + 44.0), 4.0, dim)
+			_draw_text("NO ENTRIES", Vector2(view.position.x + AIRCRAFTS_NAME_PAD_X, view.position.y + 44.0), 4.0, dim)
 		for index in range(count):
 			var rect := _solo_pick_item_rect(list, index)
 			if rect.end.y <= view.position.y:
@@ -2829,33 +2958,60 @@ func _draw_solo_page() -> void:
 	draw_line(Vector2(1190.0, 430.0), Vector2(1190.0, 1280.0), Color(0.24, 0.27, 0.31, 1.0), 2.0, false)
 	# ----- Left: solo mode hierarchy -----
 	_draw_text("CLASSIC", Vector2(SOLO_LEFT_X, 500.0), 7.0, light)
-	_draw_text(">", Vector2(SOLO_ARROW_X, 620.0), 8.0, white)
-	_draw_text("1V1", Vector2(SOLO_SUB_X, 620.0), 8.0, white)
+	for mode_entry in [["1v1", "1V1", 620.0], ["5v5", "5v5", 700.0]]:
+		var mode_id := str(mode_entry[0])
+		var mode_y := float(mode_entry[2])
+		var mode_selected := _solo_mode == mode_id
+		if mode_selected:
+			_draw_text(">", Vector2(SOLO_ARROW_X, mode_y), 8.0, white)
+		var mode_color := white if mode_selected else light
+		if _solo_hover == "mode_" + mode_id:
+			mode_color = white
+		_draw_text(str(mode_entry[1]), Vector2(SOLO_SUB_X, mode_y), 8.0, mode_color)
 	if _is_android_early_layout():
-		_draw_text("PVP", Vector2(SOLO_SUB_X, 700.0), 8.0, dim)
+		_draw_text("PVP", Vector2(SOLO_SUB_X, 790.0), 8.0, dim)
 	else:
-		_draw_text("PVP", Vector2(SOLO_SUB_X, 700.0), 8.0, white if _solo_hover == "pvp" else light)
-	_draw_text("NVN", Vector2(SOLO_SUB_X, 790.0), 8.0, dim)
+		_draw_text("PVP", Vector2(SOLO_SUB_X, 790.0), 8.0, white if _solo_hover == "pvp" else light)
 	_draw_text("CREATIVE", Vector2(SOLO_LEFT_X, 910.0), 8.0, dim)
 	_draw_text("BACK", Vector2(SOLO_LEFT_X, 1135.0), 7.0, white if _solo_hover == "back" else light)
-	# ----- Right: player/AI aircraft and AI difficulty -----
+	if _solo_mode == "1v1":
+		_draw_solo_right_1v1(white, light, dim)
+	else:
+		_draw_solo_right_5v5(white, light, dim, heading_color)
+	# START button in the lower-right.
+	var start_rect := _solo_start_rect()
+	var start_hovered := _solo_hover == "start"
+	if start_hovered:
+		draw_rect(start_rect, Color(0.10, 0.12, 0.15, 1.0), true)
+	draw_rect(start_rect, white, false, 3.0)
+	var start_width := UiFont.text_width("START", 8.0)
+	_draw_text("START", start_rect.position + Vector2((start_rect.size.x - start_width) * 0.5, (start_rect.size.y - UiFont.pixel_height(8.0)) * 0.5), 8.0, white)
+
+
+func _draw_solo_aircraft_card(side: int, white: Color, light: Color, dim: Color) -> void:
+	var heading_color := Color(0.64, 0.70, 0.78, 1.0)
+	_draw_text("PLAYER AIRCRAFT" if side == 0 else "AI AIRCRAFT", Vector2(SOLO_RIGHT_X, 462.0 if side == 0 else 635.0), 5.0, heading_color)
+	var box := _solo_aircraft_rect(side)
+	var hovered := _solo_hover == "aircraft_%d" % side
+	if hovered:
+		draw_rect(box, Color(0.10, 0.12, 0.15, 1.0), true)
+	draw_rect(box, white if hovered else Color(0.45, 0.48, 0.54, 1.0), false, 3.0)
+	var name_text := _solo_current_name(side)
+	var name_scale := 7.0
+	var max_name_width := box.size.x - 72.0 - 190.0
+	while name_scale > 3.5 and UiFont.text_width(name_text, name_scale) > max_name_width:
+		name_scale -= 0.2
+	_draw_text(name_text, Vector2(box.position.x + 36.0, box.position.y + (box.size.y - UiFont.pixel_height(name_scale)) * 0.5), name_scale, white)
+	var hint := "SELECT"
+	var hint_scale := 3.0
+	var hint_x := box.end.x - 28.0 - UiFont.text_width(hint, hint_scale)
+	UiFont.draw_top_left(self, hint, Vector2(hint_x, box.position.y + (box.size.y - UiFont.pixel_height(hint_scale)) * 0.5), hint_scale, light if hovered else dim)
+
+
+func _draw_solo_right_1v1(white: Color, light: Color, dim: Color) -> void:
 	for side in range(2):
-		_draw_text("PLAYER AIRCRAFT" if side == 0 else "AI AIRCRAFT", Vector2(SOLO_RIGHT_X, 462.0 if side == 0 else 635.0), 5.0, heading_color)
-		var box := _solo_aircraft_rect(side)
-		var hovered := _solo_hover == "aircraft_%d" % side
-		if hovered:
-			draw_rect(box, Color(0.10, 0.12, 0.15, 1.0), true)
-		draw_rect(box, white if hovered else Color(0.45, 0.48, 0.54, 1.0), false, 3.0)
-		var name_text := _solo_current_name(side)
-		var name_scale := 7.0
-		var max_name_width := box.size.x - 72.0 - 190.0
-		while name_scale > 3.5 and UiFont.text_width(name_text, name_scale) > max_name_width:
-			name_scale -= 0.2
-		_draw_text(name_text, Vector2(box.position.x + 36.0, box.position.y + (box.size.y - UiFont.pixel_height(name_scale)) * 0.5), name_scale, white)
-		var hint := "SELECT"
-		var hint_scale := 3.0
-		var hint_x := box.end.x - 28.0 - UiFont.text_width(hint, hint_scale)
-		UiFont.draw_top_left(self, hint, Vector2(hint_x, box.position.y + (box.size.y - UiFont.pixel_height(hint_scale)) * 0.5), hint_scale, light if hovered else dim)
+		_draw_solo_aircraft_card(side, white, light, dim)
+	var heading_color := Color(0.64, 0.70, 0.78, 1.0)
 	_draw_text("AI DIFFICULTY", Vector2(SOLO_RIGHT_X, 812.0), 5.0, heading_color)
 	for i in range(DIFFICULTIES.size()):
 		var y := SOLO_DIFF_START_Y + i * SOLO_DIFF_ROW_HEIGHT
@@ -2867,14 +3023,17 @@ func _draw_solo_page() -> void:
 		if selected:
 			_draw_text(">", Vector2(SOLO_DIFF_ARROW_X, y), 6.0, white)
 		_draw_text(DIFFICULTIES[i], Vector2(SOLO_DIFF_LABEL_X, y), 6.0, color)
-	# START button in the lower-right.
-	var start_rect := _solo_start_rect()
-	var start_hovered := _solo_hover == "start"
-	if start_hovered:
-		draw_rect(start_rect, Color(0.10, 0.12, 0.15, 1.0), true)
-	draw_rect(start_rect, white, false, 3.0)
-	var start_width := UiFont.text_width("START", 8.0)
-	_draw_text("START", start_rect.position + Vector2((start_rect.size.x - start_width) * 0.5, (start_rect.size.y - UiFont.pixel_height(8.0)) * 0.5), 8.0, white)
+
+
+func _draw_solo_right_5v5(white: Color, light: Color, dim: Color, heading_color: Color) -> void:
+	_draw_solo_aircraft_card(0, white, light, dim)
+	_draw_text("AI TEAM", Vector2(SOLO_RIGHT_X, 635.0), 5.0, heading_color)
+	_draw_text("9 RANDOM OFFICIAL AIRCRAFT", Vector2(SOLO_RIGHT_X, 690.0), 5.0, white)
+	_draw_text("4 BLUE WINGMEN + 5 RED AIRCRAFT", Vector2(SOLO_RIGHT_X, 755.0), 4.0, light)
+	_draw_text("AI DIFFICULTY", Vector2(SOLO_RIGHT_X, 812.0), 5.0, heading_color)
+	_draw_text("RANDOM MIX", Vector2(SOLO_RIGHT_X, 875.0), 6.0, white)
+	_draw_text("FULLSIM 50%   EXPOWER 50%", Vector2(SOLO_RIGHT_X, 950.0), 3.5, light)
+	_draw_text("ROSTER AND DIFFICULTIES ARE RE-ROLLED EVERY MATCH", Vector2(SOLO_RIGHT_X, 1010.0), 3.0, dim)
 
 
 func _draw_settings_page() -> void:

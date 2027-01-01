@@ -20,9 +20,14 @@ static var ai_vs_ai_mode: bool = false
 ## Debug -> RADAR TEST: player (left) versus three straight-cruise, no-AI
 ## enemies on the right. Session-only; normal starts clear it.
 static var radar_test_mode: bool = false
-## Debug -> NEW CLASSIC 1V1 (experimental): Classic 1v1 rules with the new
-## player radar and new AI. Session-only; every other start clears it.
-static var new_mechanics_classic_mode: bool = false
+## Formal Classic 1v1 (Quickstart / Solo 1v1) now uses the new player radar +
+## new AI radar path promoted from Debug -> NEW CLASSIC. LAN, local PvP,
+## RADAR TEST, AI VS AI and 5v5 clear it and keep their own paths. A false
+## value remains available as the legacy rollback/test switch.
+static var new_mechanics_classic_mode: bool = true
+## Formal local 5 VS 5: player + 4 AI vs 5 AI. Session-only; every other
+## battle start clears it. 1v1 keeps its legacy radar/AI/result path.
+static var five_v_five_mode: bool = false
 
 ## Aircraft and missile definitions come from user-editable JSON files in the
 ## game directory: <game dir>/config/aircraft.json and missiles.json.
@@ -60,6 +65,10 @@ const DEEP_STALL_RECOVERY_MARGIN_KMH := 10.0
 const DEEP_STALL_RECOVERY_HOLD_SECONDS := 0.3
 const DEEP_STALL_SHAKE_DEGREES := 3.0
 const DEEP_STALL_SHAKE_HZ := 16.0
+## Fixed supersonic wave-drag threshold (km/h) for every aircraft. Above this
+## speed air drag is multiplied by W(v); aircraft JSON only stores the
+## per-aircraft wave_drag_coeff multiplier (0 disables wave drag).
+const SUPERSONIC_DRAG_START_KMH := 1250.0
 
 static var _aircraft: Dictionary = {}
 static var _missiles: Dictionary = {}
@@ -67,6 +76,10 @@ static var _official_aircraft: Dictionary = {}
 static var _official_missiles: Dictionary = {}
 ## Battle-only aliases for canonical official selections (never written to disk).
 static var _runtime_aircraft_aliases: Dictionary = {}
+static var _runtime_missile_aliases: Dictionary = {}
+## Battle-only aircraft aliases that came from the read-only official roster.
+## Their loadout missiles resolve to the official missile snapshot as well.
+static var _official_aircraft_aliases: Dictionary = {}
 static var _loaded: bool = false
 static var _errors: Array[String] = []
 static var _using_bundled_fallback: bool = false
@@ -80,6 +93,8 @@ static func reload() -> void:
 	_official_aircraft.clear()
 	_official_missiles.clear()
 	_runtime_aircraft_aliases.clear()
+	_runtime_missile_aliases.clear()
+	_official_aircraft_aliases.clear()
 	_errors.clear()
 	_using_bundled_fallback = false
 	var config_dir := GamePaths.user_config_dir()
@@ -248,17 +263,27 @@ static func get_aircraft(id: String) -> Dictionary:
 
 ## Registers a battle-scoped canonical aircraft config under a unique alias id.
 ## Used by Solo's official-roster selection so a modified local entry with the
-## same original id cannot shadow the official preset. Not persisted.
-static func register_runtime_aircraft_alias(alias_id: String, config: Dictionary) -> void:
+## same original id cannot shadow the official preset. Not persisted. With
+## official_source=true, its loadout missile also resolves from the official
+## missile snapshot (registered lazily as a runtime missile alias).
+static func register_runtime_aircraft_alias(alias_id: String, config: Dictionary, official_source: bool = false) -> void:
 	_runtime_aircraft_aliases[alias_id] = config.duplicate(true)
+	if official_source:
+		_official_aircraft_aliases[alias_id] = true
+	else:
+		_official_aircraft_aliases.erase(alias_id)
 
 
 static func clear_runtime_aircraft_aliases() -> void:
 	_runtime_aircraft_aliases.clear()
+	_runtime_missile_aliases.clear()
+	_official_aircraft_aliases.clear()
 
 
 static func get_missile(id: String) -> Dictionary:
 	_ensure_loaded()
+	if _runtime_missile_aliases.has(id):
+		return (_runtime_missile_aliases[id] as Dictionary).duplicate(true)
 	return (_missiles.get(id, {}) as Dictionary).duplicate(true)
 
 
@@ -354,6 +379,10 @@ static func get_missile_id_for_aircraft(aircraft_id: String) -> String:
 	var aircraft := get_aircraft(aircraft_id)
 	var loadout: Dictionary = aircraft.get("loadout", {})
 	var missile_id := str(loadout.get("missile_id", ""))
+	if _official_aircraft_aliases.has(aircraft_id) and _official_missiles.has(missile_id):
+		var missile_alias := "__official_missile__" + missile_id
+		_runtime_missile_aliases[missile_alias] = (_official_missiles[missile_id] as Dictionary).duplicate(true)
+		return missile_alias
 	if not missile_id.is_empty() and _missiles.has(missile_id):
 		return missile_id
 	var ids := get_missile_ids()

@@ -321,12 +321,17 @@ func _button_at(canvas_position: Vector2) -> String:
 
 func _radar_buttons_enabled() -> bool:
 	# Shown whenever Touch Mode is on (PC or Android) and the player owns the
-	# new radar (RADAR TEST or formal Classic/Quickstart). Touch Controls itself
-	# handles the touch_mode on/off visibility.
+	# new radar (RADAR TEST, formal Classic/Quickstart, or 5v5). Touch Controls
+	# itself handles the touch_mode on/off visibility.
 	if _radar_system == null or not is_instance_valid(_radar_system):
 		var root := get_parent()
 		if root != null:
 			_radar_system = root.get_node_or_null("BattleView/BattleViewport/World/RadarSystem")
+			if _radar_system == null:
+				# 5v5 uses a per-unit radar instead of the singleton name.
+				var squad := root.get_node_or_null("SquadBattleController")
+				if squad != null:
+					_radar_system = squad.get("_player_radar")
 	if _radar_system == null or not is_instance_valid(_radar_system):
 		return false
 	return bool(_radar_system.get("accept_input"))

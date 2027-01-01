@@ -9,7 +9,7 @@ signal rematch_requested
 signal change_aircraft_requested
 signal main_menu_requested
 
-enum Mode { HIDDEN, PAUSE, RESULT, MISSION }
+enum Mode { HIDDEN, PAUSE, RESULT, MISSION, SQUAD_RESULT }
 
 const TITLE_SCALE := 32.0
 const BUTTON_SIZE := Vector2(700.0, 96.0)
@@ -26,6 +26,7 @@ const MISSION_LINES := ["MISSION", "ACCOMPLISHED"]
 
 var _mode: int = Mode.HIDDEN
 var _winner_index: int = 0
+var _squad_victory: bool = false
 var _selected_index: int = 0
 var _hover_index: int = -1
 var _labels: Array = []
@@ -84,6 +85,21 @@ func open_mission() -> void:
 	queue_redraw()
 
 
+## 5 VS 5: single-line VICTORY / DEFEAT with the same REMATCH / MAIN MENU
+## interaction as the 1v1 mission result.
+func open_squad_result(victory: bool) -> void:
+	_mode = Mode.SQUAD_RESULT
+	_squad_victory = victory
+	_labels = MISSION_LABELS
+	_selected_index = 0
+	_hover_index = -1
+	visible = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_begin_fade(RESULT_FADE_SECONDS)
+	grab_focus()
+	queue_redraw()
+
+
 func close_overlay() -> void:
 	_mode = Mode.HIDDEN
 	visible = false
@@ -126,6 +142,8 @@ func _title() -> String:
 		return Loc.t("PLAYER %d WINS", [_winner_index + 1])
 	if _mode == Mode.MISSION:
 		return "MISSION ACCOMPLISHED"
+	if _mode == Mode.SQUAD_RESULT:
+		return "VICTORY" if _squad_victory else "DEFEAT"
 	return "PAUSED"
 
 
@@ -188,7 +206,7 @@ func _input(event: InputEvent) -> void:
 func _draw() -> void:
 	if _mode == Mode.HIDDEN:
 		return
-	var mask_alpha := 0.80 if _mode == Mode.RESULT or _mode == Mode.MISSION else 0.65
+	var mask_alpha := 0.80 if _mode == Mode.RESULT or _mode == Mode.MISSION or _mode == Mode.SQUAD_RESULT else 0.65
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.0, 0.0, mask_alpha))
 	if _mode == Mode.MISSION:
 		var line_height := UiFont.pixel_height(TITLE_SCALE)

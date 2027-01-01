@@ -7,11 +7,12 @@ extends Camera2D
 ## world position:
 ##     accel = (target - camera) * omega^2 - velocity * 2*zeta*omega
 ## With follow_period_seconds=4.0 and damping_ratio=0.75 the steady straight-line
-## lag is about 17 world px (~58 screen px at the 3.3067x battle zoom); during a
+## lag is about 17 world px (~84 screen px at the 4.96x battle zoom); during a
 ## turn the camera keeps some of its previous velocity, so the aircraft slides
 ## toward the inside of the turn relative to the camera centre.
 ##
-## Camera zoom/rotation stay untouched: zoom remains the scene's 3.3066667 and
+## Camera zoom/rotation stay untouched: zoom remains the scene's 4.96 (1.5x the
+## old 3.3066667 reference zoom) and
 ## ignore_rotation=true. Only the camera's world position is inertial. HUD text
 ## is screen-space; aircraft-relative markers are world-space and continue to
 ## follow the aircraft itself (not the camera).

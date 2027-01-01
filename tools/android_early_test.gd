@@ -60,10 +60,24 @@ func _run() -> void:
 	var ids: Array[String] = []
 	for item_index in menu.call("_visible_item_indices"):
 		ids.append(str(menu.get("ITEMS")[int(item_index)]["id"]))
-	_check(not ids.has("aircrafts") and not ids.has("lan"), "Aircrafts and LAN stay hidden on Android early layout")
+	_check(not ids.has("aircrafts") and ids.has("lan"), "LAN is available while Aircrafts stays hidden on Android")
 	_check(not ids.has("debug"), "DEBUG is hidden before the hidden gesture")
 	_check(ids.has("quickstart") and ids.has("solo") and ids.has("settings") and ids.has("exit"), "Quickstart/Solo/Settings/Exit remain available on Android")
 	_check(menu.get("_page") == 0, "menu starts on MAIN page")
+	# LAN opens on Android and its setup fields request the virtual keyboard.
+	var lan_button: Rect2 = menu.call("_button_rect", 2)
+	_tap_menu(menu, lan_button.get_center())
+	await process_frame
+	var lan_name_edit: LineEdit = menu.get("_lan_name_edit") as LineEdit
+	var lan_ip_edit: LineEdit = menu.get("_lan_ip_edit") as LineEdit
+	var lan_port_edit: LineEdit = menu.get("_lan_port_edit") as LineEdit
+	_check(int(menu.get("_page")) == 8, "Android LAN entry opens the LAN page")
+	_check(lan_name_edit != null and lan_ip_edit != null and lan_port_edit != null and lan_name_edit.visible and lan_ip_edit.visible and lan_port_edit.visible, "Android LAN setup shows the YOUR NAME / IP / PORT fields")
+	if lan_name_edit != null and lan_ip_edit != null and lan_port_edit != null:
+		_check(lan_name_edit.virtual_keyboard_enabled and lan_ip_edit.virtual_keyboard_enabled and lan_port_edit.virtual_keyboard_enabled, "Android LAN setup fields request the virtual keyboard")
+		_check(lan_name_edit.position == Rect2(485.0, 494.0, 760.0, 74.0).position and lan_ip_edit.position == Rect2(485.0, 812.0, 500.0, 74.0).position, "Android LAN fields use the shared LAN page layout")
+	menu.call("_return_to_main")
+	await process_frame
 	# Centre of the small version label region (see VERSION_TAP_RECT in main_menu).
 	var tap_pos := Vector2(560.0, 264.0)
 	for tap_index in range(4):
@@ -79,7 +93,7 @@ func _run() -> void:
 	ids.clear()
 	for item_index in menu.call("_visible_item_indices"):
 		ids.append(str(menu.get("ITEMS")[int(item_index)]["id"]))
-	_check(ids.has("debug") and not ids.has("aircrafts") and not ids.has("lan"), "after the gesture DEBUG appears while PC-only entries stay hidden")
+	_check(ids.has("debug") and not ids.has("aircrafts") and ids.has("lan"), "after the gesture DEBUG appears, LAN remains available and Aircrafts stays hidden")
 	menu.queue_free()
 	await _frames(2)
 

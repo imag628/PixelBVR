@@ -13,6 +13,7 @@
         "empty_ab_acceleration_kmh_s": 47.63375,
         "dry_top_speed_kmh": 1100.0,
         "ab_top_speed_kmh": 1500.0,
+        "wave_drag_coeff": 0.0,
         "max_g": 9.0,
         "lift_corner_speed_kmh": 606.8,
         "low_speed_turn_rate_cap_deg_s": 30.0,
@@ -27,8 +28,7 @@
         "full_load_ab_top_speed_kmh": 1400.0
       },
       "defense": {
-        "cannon_max_hits": 5,
-        "cannon_reset_seconds": 5.0
+        "hit_points": 100
       },
       "cannon": {
         "fire_rate_per_second": 12.0,
@@ -37,11 +37,17 @@
         "full_cool_seconds": 3.0,
         "reload_seconds": 10.0,
         "muzzle_speed_kmh": 3600.0,
-        "bullet_lifetime_seconds": 2.5
+        "bullet_lifetime_seconds": 2.5,
+        "damage_per_hit": 15.0
       },
+      "rcs": 1.0,
       "radar": {
         "search_range_km": 40.0,
-        "search_half_angle_deg": 60.0
+        "search_half_angle_deg": 60.0,
+        "required_dv_min_kmh": 20.0,
+        "required_dv_max_kmh": 300.0,
+        "track_seconds": 2.0,
+        "drop_seconds": 3.0
       },
       "countermeasures": {
         "chaff_charges": 20,

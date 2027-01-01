@@ -20,12 +20,13 @@ const FIRE_TIMER_EPSILON := 0.0001
 @export var enemy_path: NodePath
 @export var weapon_state_path: NodePath
 @export var fire_rate_per_second: float = 5.0
-@export var max_ammo: int = 100
+@export var max_ammo: int = 60
 @export var burst_duration_seconds: float = 2.0
 @export var full_cool_seconds: float = 3.0
 @export var reload_seconds: float = 10.0
 @export var muzzle_speed_kmh: float = 3000.0
-@export var bullet_lifetime_seconds: float = 2.5
+@export var bullet_lifetime_seconds: float = 3.5
+@export var damage_per_hit: float = 15.0
 @export var aircraft_id: String = "f35a_current"
 
 ## Internal normalized heat scale used by the existing reticle HUD (0..60).
@@ -39,6 +40,8 @@ var reload_remaining: float = 0.0
 ## AI trigger intent; set every tick by AIController on either side.
 var ai_fire_requested: bool = false
 var _bullets: Array[Dictionary] = []
+## 5v5 candidate targets for this gun. Empty keeps the legacy single enemy.
+var _targets: Array[Node2D] = []
 var _player: Node2D
 var _enemy: Node2D
 var _weapon_state: Node
@@ -72,6 +75,7 @@ func _apply_aircraft_config() -> void:
 	reload_seconds = float(cannon.get("reload_seconds", reload_seconds))
 	muzzle_speed_kmh = float(cannon.get("muzzle_speed_kmh", muzzle_speed_kmh))
 	bullet_lifetime_seconds = float(cannon.get("bullet_lifetime_seconds", bullet_lifetime_seconds))
+	damage_per_hit = maxf(float(cannon.get("damage_per_hit", damage_per_hit)), 0.0)
 
 
 func _apply_temperature_model() -> void:
@@ -83,8 +87,18 @@ func _apply_temperature_model() -> void:
 	heat = clampf(heat, 0.0, heat_capacity)
 
 
+func set_targets(targets: Array) -> void:
+	_targets.clear()
+	for raw in targets:
+		var target := raw as Node2D
+		if target != null and is_instance_valid(target) and target != _player:
+			_targets.append(target)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if get_tree().paused:
+		return
+	if _player == null or bool(_player.get("ai_controlled")):
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.is_action_pressed("reload"):
 		if request_manual_reload():
@@ -214,28 +228,57 @@ func get_ammo() -> int:
 func _update_bullets(delta: float) -> void:
 	if _bullets.is_empty():
 		return
-	var enemy_alive := bool(_enemy.get("alive"))
-	var enemy_position: Vector2 = _enemy.global_position
+	var owner_team := ""
+	var attacker_unit_id := ""
+	var attacker_aircraft_id := ""
+	if _player != null and is_instance_valid(_player):
+		owner_team = str(_player.get("team_id"))
+		attacker_unit_id = str(_player.get("unit_id"))
+		attacker_aircraft_id = str(_player.get("aircraft_id"))
+	var fuse_radius_world_px := GameUnits.km_to_world_pixels(GameConfig.CANNON_PROXIMITY_FUSE_KM)
 	var kept: Array[Dictionary] = []
 	for bullet in _bullets:
 		var start: Vector2 = bullet["position"]
 		var velocity: Vector2 = bullet["velocity"]
 		var end := start + velocity * delta
 		var age := float(bullet["age"]) + delta
-		var hit := false
-		if enemy_alive:
-			var closest := Geometry2D.get_closest_point_to_segment(enemy_position, start, end)
-			var fuse_radius_world_px := GameUnits.km_to_world_pixels(GameConfig.CANNON_PROXIMITY_FUSE_KM)
-			if closest.distance_squared_to(enemy_position) <= fuse_radius_world_px * fuse_radius_world_px:
-				hit = true
-				if _enemy.has_method("apply_cannon_hit"):
-					_enemy.call("apply_cannon_hit")
-					enemy_alive = bool(_enemy.get("alive"))
-					cannon_hit_aircraft.emit(_enemy.global_position)
-				elif _enemy.has_method("take_hit"):
-					_enemy.call("take_hit")
-					enemy_alive = bool(_enemy.get("alive"))
-					cannon_hit_aircraft.emit(_enemy.global_position)
+		var hit: bool = false
+		var hit_target: Node2D = null
+		var hit_distance := INF
+		var candidates: Array[Node2D] = []
+		if _targets.is_empty():
+			if _enemy != null:
+				candidates.append(_enemy)
+		else:
+			candidates = _targets
+		# 5v5: every live hostile is a candidate; the closest swept hit wins.
+		# The legacy 1v1 path has one candidate and no team ids (no filtering).
+		for target in candidates:
+			if target == null or not is_instance_valid(target) or not bool(target.get("alive")):
+				continue
+			if not owner_team.is_empty() and str(target.get("team_id")) == owner_team:
+				continue
+			var closest := Geometry2D.get_closest_point_to_segment(target.global_position, start, end)
+			var d2 := closest.distance_squared_to(target.global_position)
+			if d2 <= fuse_radius_world_px * fuse_radius_world_px and d2 < hit_distance:
+				hit_distance = d2
+				hit_target = target
+		if hit_target != null:
+			hit = true
+			if hit_target.has_method("apply_cannon_hit"):
+				# Keep the legacy 1-argument call shape for 1v1 test doubles and
+				# mods; only squad units (with unit ids) carry kill credit.
+				if attacker_unit_id.is_empty():
+					hit_target.call("apply_cannon_hit", damage_per_hit)
+				else:
+					hit_target.call("apply_cannon_hit", damage_per_hit, attacker_unit_id, attacker_aircraft_id)
+				cannon_hit_aircraft.emit(hit_target.global_position)
+			elif hit_target.has_method("take_hit"):
+				if attacker_unit_id.is_empty():
+					hit_target.call("take_hit")
+				else:
+					hit_target.call("take_hit", attacker_unit_id, attacker_aircraft_id)
+				cannon_hit_aircraft.emit(hit_target.global_position)
 		if hit or age >= float(bullet["lifetime"]):
 			continue
 		bullet["position"] = end

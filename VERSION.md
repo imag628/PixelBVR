@@ -1,21 +1,22 @@
-# PixelBVR — v0.23
+# PixelBVR — v0.30
 
-**版本标注：v0.22 后的功能发布版（中英双语、单机 1v1 任务结算、新雷达玩家端 RADAR TEST、新雷达导弹与多目标数据链、空心三角、局内菜单放大、死亡不自动切视角、安卓调试手势与雷达触屏按钮、删除导弹 C 参数、GHOST 方位修正）**
+**版本标注：v0.23 后的功能发布版（5 VS 5、Classic 1v1 默认新雷达与新 AI、Su-35S / R-77-1、官方数值与血量重调、超音速波阻、马赫读数、高清机模与 4 倍导弹图、多来源 RWR、通用机型选择页、导弹自主搜索 IFF 例外）**
 
-- 版本号：**v0.23**
-- 快照日期：**2026-12-29**（Asia/Shanghai）
+- 版本号：**v0.30**
+- 快照日期：**2026-12-31**（Asia/Shanghai）
 - 作者：**imag**；邮箱：**chen_czy_mc@163.com**
-- 面向用户的更新日志：`updates.txt`（只在用户明确说“作为新版本打包”时在**最前面**加入新版本条目，当前顺序 v0.23 → v0.22 → v0.21 → v0.20 → v0.13 → Android 早期预览 v0.1.0 → v0.12 → v0.11 → v0.1）
-- 参考构建：`builds/windows/PixelBVR.exe`，导出时间 2026-12-29 11:52:21（v0.23 最终发布构建，覆盖 10:44 的旧 v0.23 构建），106,209,632 bytes，SHA-256 `b9b4173c21162a4bc2737c9b06d892bd78071937e83058af143bacf339c11e54`
-- 发布包：`release/PixelBVR_v0.23_windows_x64.zip`（38,898,876 bytes），SHA-256 `726dcd327282a177d9ca72a441681a3a701431fafbd37d2842d8dcc3cba9040c`；干净白名单包，仅含 `PixelBVR.exe / README.txt / updates.txt / LICENSE / licenses/Godot-LICENSE.txt`，解压后 headless 启动退出码 0、无配置错误；`release/SHA256SUMS.txt` 与 `release/SHA256SUMS_v0.23.txt` 已更新为本次最终构建（旧 v0.22/v0.21/v0.20/v0.13/v0.12/v0.11 与旧 Android 发布 APK 保留）。
-- 安卓已发布旧包：`release/PixelBVR_android_v0.2.1_debug.apk`（29,074,408 bytes），SHA-256 `d0f36bb430444a4510d7981e42b5fbf4651763df0483f77066fb6325dfe5eefe`；versionName `0.2.1` / versionCode 3、arm64-v8a、debug 签名（v2/v3 校验通过），应用包 `com.example.pixelbvr`；`release/SHA256SUMS_android_v0.2.1.txt`、`release/ANDROID_v0.2.1_RELEASE_NOTES.md` 保留。
-- 安卓私测包（**未发布**，仅本地构建并发送给用户）：`builds/android/PixelBVR_android_v0.23.0_private_debug.apk`（29,078,504 bytes），SHA-256 `73a4985b0eea456f622d6fe422f79d87acaa62459db5df838a32052c31ebe940`；versionName `0.23.0` / versionCode 4、arm64-v8a、debug 签名（v2/v3 通过）；`builds/android/PixelBVR-debug.apk` 与其哈希一致；未写入 `release/`、未上传 GitHub Release。
+- 面向用户的更新日志：`updates.txt`（当前顺序 v0.30 → v0.23 → v0.22 → v0.21 → v0.20 → v0.13 → Android 早期预览 v0.1.0 → v0.12 → v0.11 → v0.1）
+- 参考构建：`builds/windows/PixelBVR.exe`，导出时间 2026-12-31 15:34:35，106,275,432 bytes，SHA-256 `5e8b959d7008044bd75f88157654d802cb22daf2af76e66c34efae166dd6d319`
+- 发布包：`release/PixelBVR_v0.30_windows_x64.zip`（38,960,531 bytes），SHA-256 `e909ca7ac47185acef8c3bde7657b36d698f86dff13ee08143c42d1ffde84b26`；干净白名单包，仅含 `PixelBVR.exe / README.txt / updates.txt / LICENSE / licenses/Godot-LICENSE.txt`；已解压校验包内 exe 哈希一致、README/updates 首行 v0.30、首次启动生成配置且无 config_errors。
+- 安卓包：`release/PixelBVR_android_v0.30.0_debug.apk`（29,145,417 bytes），SHA-256 `0d28bdce6e3e66a5c1bb416c694864b5e0753144c11c23fbf94b7ac162d2b338`；versionName `0.30.0` / versionCode 6、arm64-v8a、minSdk24 / targetSdk36、debug 签名（v2/v3 通过）；aapt 版本正确、包内包含新雷达/5v5/高清导弹资源等当前脚本与资源。已作为 **GitHub Pre-release** 发布：`android-v0.30.0-beta`，https://github.com/imag628/PixelBVR/releases/tag/android-v0.30.0-beta （非 Latest，Latest 仍为 v0.23；2026-12-31T07:40:17Z）。
+- 发布说明：`release/V0.30_RELEASE_NOTES.md`、`release/ANDROID_v0.30.0_RELEASE_NOTES.md`、`release/SHA256SUMS_v0.30.txt`、`release/SHA256SUMS_android_v0.30.0.txt`；`release/SHA256SUMS.txt` 已加入本次文件。
+- 项目状态与机制沉淀：**PixelBVR 自 2027-01-01 起暂停开发**；完整机制总览见 `design/pixelbvr_mechanics_reference.md`（飞行、雷达/RCS、制导与锁定质量、模式规则、LAN、AI、复用/拆解建议），并已登记到项目 Documents。
 - 前序快照：`backups/PixelBVR_v0.1_pre_ai_implementation_2026-12-25.zip`（开始实装 AI 前的当前版本，ZIP SHA-256 `772BD397B881B4503CF66C6F20D242CBAE11FF6238756F9EC44DC080CBF72B83`）
 - 更早基线：`backups/PixelBVR_v0.0_pre_ai_2026-12-20.zip`（保持不动）
 
 > 备份文件名中的 `v0.1` / `v0.0` 是开发期快照编号，与面向用户的 v0.1 发布号无关；用户版本号从当前构建起重新计为 v0.1，后续按用户打包指令递增。
 
-## 此版本的状态
+## v0.23 时的状态（历史；v0.30 变化见文末日期记录）
 
 - **敌机 AI 已实装**：`EnemyFighter` 改为继承与玩家相同的 `FlightController`，由 `EnemyAI` 输出转向/油门/加力意图；飞行动力学、升力限制、深度失速、边界和油门变化率与玩家共用同一套代码。
 - 已实装四档脚本参数：**Arcade、Realistic、FullSim、ExPower**（ExPower 目前用脚本参数，机器学习延后）。
@@ -142,3 +143,94 @@
 - 多目标AI定稿规则实装第一批（2026-12-29）：4km换锁滞回；焦点目标死亡自动选最近存活继续（_ensure_alive_focus）；正对弧平局选转向更小半圆。AI回归全过。未做：侧飞2s重选/集合侧边锁存、多告警各自T_safe退出、格斗多敌最后离开搜索完善、同距serial平局。未重打包未提交。
 
 - 多目标AI定稿规则实装第二批（2026-12-29）：空闲侧飞2s重选；发射资格即时重评/全不合格回侧飞；侧飞集合/侧边A锁存（allowed_ids）；反向逃逸多告警各自T_safe。回归全过。仍保留原逻辑：三九多告警T_safe、最后离开目标显式记录、serial同距平局。未重打包未提交。
+
+- 飞机雷达跟踪质量门限配置化（2026-12-30）：aircraft.json radar 新增 required_dv_min_kmh=20 / required_dv_max_kmh=300（官方/本地/构建副本）；Radar.apply_config 加载并夹 min≥0/max≥min；RadarSystem 按该机端点算 x³ 曲线（起点1km、终点search_range_km、幂次3固定）；ConfigEditor 新增两字段并校验min≤max；新增 radar_threshold_config_test.gd ALL PASS；雷达回归全过。未重打包/未提交。
+
+- 飞机雷达升降级时长配置化（2026-12-30）：radar.track_seconds=2 / radar.drop_seconds=3（官方/本地/构建副本）；Radar.apply_config加载夹≥0.001；RadarSystem升降级计时改读该机字段；ConfigEditor新增两字段+中英词条；雷达回归与扩展 RADAR_THRESHOLD ALL PASS。未重打包/未提交。
+
+- 官方F-35A机炮备弹/弹寿命（2026-12-30）：official max_ammo 100→60、bullet_lifetime_seconds 2.5→3.5；CannonManager/EnemyCannonManager回退默认同步；本地配置副本保留100/2.5；CANNON_OFFICIAL扩展并通过；未重打包未提交。
+
+- 官方F-35A雷达50km（2026-12-30）：official/aircraft.json search_range_km 40→50，半角仍60；radar.gd回退默认50；本地/构建副本保留40；文档与测试更新；RADAR_THRESHOLD、CANNON_OFFICIAL、startup通过；未重打包未提交。
+
+- 官方AIM-120D动力/机动调整（2026-12-30）：official boost_acceleration_kmh_s 519.86→600、drag_coeff 2.567e-5→2.3e-5、turn_drag_c 1→3；其他参数不变；Missile回退默认同步；本地副本保留旧值；新增 missile_flight_tune_test.gd ALL PASS，MISSILE_QUALITY/AI_SMOKE/startup通过；未重打包未提交。
+
+- 官方AIM-120D加速度再提高（2026-12-30）：boost_acceleration_kmh_s 600→700，其他不变；Missile默认同步700；直线渐近约5517km/h，700km/h发射直线最大射程约29.03km；本地副本仍旧值；MISSILE_TUNE/startup通过；未重打包未提交。
+
+- 官方AIM-120D回调加速度并降低阻力（2026-12-30）：boost_acceleration_kmh_s 700→600、drag_coeff 2.3e-5→1.8e-5，turn_drag_c=3等其余不变；Missile默认同步；240Hz直线渐近约5774km/h，700km/h发射6秒末约3651km/h，直线最大射程约34.51km（前29.02，+18.9%）；本地副本仍旧值；MISSILE_TUNE/startup通过；未重打包未提交。
+
+- 超音速波阻模型与F-35A重标定（2026-12-30）：FlightController新增flight.wave_drag_start_kmh与wave_drag_coeff，W(v)=1+C×max(0,(v/v_start)²−1)乘在空气阻力上；官方F-35A v_start=1000、C=0.25，标称1100/1500/1400极速由基础阻力/干推/满挂阻力反算仍实际达到；A_AB保留52，空挂600→1000约9.95s、90%干推700→1000约48.13s、满挂1000→1300约17.38s；本地/构建副本只增字段且系数0；ConfigEditor与英文词条同步；新增supersonic_drag_test.gd ALL PASS；尚未打包未提交。
+
+- 超音速波阻临界速度改为全局1250 km/h（2026-12-30）：新增GameConfig.SUPERSONIC_DRAG_START_KMH=1250.0；三份飞机JSON、ConfigEditor、英文词条与official_editor内嵌metadata移除flight.wave_drag_start_kmh，只保留wave_drag_coeff（官方0.25/本地0/构建0）；W(v)=1+C×max(0,(v/1250)²−1)。F-35A重标定k≈2.08208e-5、A_dry≈25.19、δ≈1.19804；标称1100/1500/1400极速仍实际达到，空挂600→1000约10.53s、90%干推700→1000约51.18s、满挂1000→1300约19.18s；WAVE_DRAG/回归通过；未重打包未提交。
+
+- 速度读数显示马赫数（2026-12-30）：以全局1250km/h=Mach1.00；speed≥0.90Mach（1125km/h）时在速度后追加(M#.##)，如1300→(M1.04)、1500→(M1.20)，低于阈值不显示；仅显示后缀时速度行字号6→4并加宽FlightReadout至456px，保持左栏内；中英文均支持；新增mach_readout_test.gd ALL PASS；实机预览design/mach_readout_preview.png；未重打包未提交。
+
+- 马赫数改为直接替代KM/H显示（2026-12-30）：speed≥0.90Mach时中文“速度 1300 M1.04”/英文“SPD 1300 M1.04”直接替代原KM/H单位，去掉括号与字号缩小，所有HUD行恢复同字号对齐；低速仍显示KM/H；新增本地化模板SPD %s M%.2f；FlightReadout内容宽480px；MACH_READOUT/回归通过；实机预览已重拍；未重打包未提交。
+
+- 马赫数加括号与中文加力右对齐（2026-12-30）：speed≥0.90Mach时显示(M当前值)替代KM/H，如1300→(M1.04)，正常字号，FlightReadout内容宽536px；中文“加力”左缘240→204（-36px）、右缘336→300，与下方机炮/箔条数值列右对齐，油门和英文AB不动；新增afterburner_alignment_test.gd与更新mach_readout_test.gd均ALL PASS；两张实机预览；未重打包未提交。
+
+- 血量与机炮单发伤害模型（2026-12-30）：defense.hit_points替换cannon_max_hits/cannon_reset_seconds；cannon.damage_per_hit新增；F-35A三份配置为100血/15伤害；整局累计无回血，命中由攻击方伤害扣减归零击毁；CannonManager/EnemyCannonManager读取并转发，缺省15；ConfigEditor/localization/official_editor metadata/config README同步；设计值Su-35S 140血/25伤害（尚未写入官方池）：F35打F357发、Su35打F354发、F35打Su3510发、Su35打Su356发；新增hp_damage_test.gd ALL PASS；未重打包未提交。
+
+- F-35A官方箔条20/6→18/7（2026-12-30）：仅official/aircraft.json；本地与构建副本保留20/6；Su-35S设计值20/6待整机加入；chaff_field注释更新；未重打包未提交。
+
+- Su-35S与R-77-1加入官方池（2026-12-30）：Su-35S用F-35A贴图占位；58/1200/1850/C0.35、11G/450/38/5.8/230/2.4、10发/+15%/1700、140血/25伤害、机炮3发每秒/35发/3s/3.5s/12s/2900/3.3s、雷达40km/100°/50-400/3s/3s、箔条20/6；R-77-1用AIM-120D贴图占位；5s/800/2.4e-5/500、26G/6G2.5s/65/600/3、10km/20°/60°、q0.9-1.1/80-300/2.5s、近炸0.2启。GameConfig官方飞机别名解析官方导弹别名；MatchController传official_source；Quickstart随机官方池；本地/构建导弹配置增量加r77_1。新增official_pool_test/su35s_runtime_test ALL PASS；未重打包未提交。
+
+- F-35A 188×188高清重绘与镜头1.5倍（2026-12-30）：按f35参考图提取对称轮廓+细节切割重做纯白/透明精灵，旧47×47归档tools/art/source_1x/player_f35_47.png；新增build_f35a_hd.py；player_visual世界缩放÷4保持原世界占地，Su35占位同步；Camera2D.zoom 3.306666667→4.96；f35a_hd_sprite_test.gd ALL PASS；实机预览更新；未重打包未提交。
+
+- F-35A中央机身留白修订（2026-12-30晚）：按蓝圈去除中后段中央矩形(x84..103,y90..160)内的黑色缝线/U形尾喷镂空，保留其余外侧细节；实像素7786→7990，F35A_HD测试同步，预览重生成；未重打包未提交。
+
+- Su-35S专属188×188高清精灵（2026-12-30晚）：新增player_su35s.png与build_su35s_hd.py；基于已确认俯视半线框参考，镜像+拟合前缘去掉挂载，保留双发/双尾/尾椎；手绘座舱/垂尾/双喷口镂空（初版），6084实像素；随后按反馈改对称并去掉喷口镂空，修正为6348实像素/118宽/严格中轴对称；official Su35路径与测试更新；SU35S_HD ALL PASS；未重打包未提交。
+
+- Su-35S尾部双纵线修订（2026-12-31）：垂直尾楔改为两条平行纵线（左x84..85、右x102..103，宽2px，y126..150）；像素6348→6448，对称差仍0，测试与预览更新；未重打包未提交。
+
+- Su-35S尾部双纵线外移下移（2026-12-31）：两条纵线改到左x78..79、右x108..109，y132..156（各外移6px、下移6px），仍2px宽、25px长、镜像对称；像素仍6448；预览与实机截图重生成；未重打包未提交。
+
+- Su-35S尾部双纵线内收（2026-12-31）：左x80..81、右x106..107，y132..156（各内收2px），仍2px宽/25px长/对称，像素6448；预览与实机截图更新；未重打包未提交。
+
+- R-77-1专属100×132 4倍高清精灵（2026-12-31）：按参考#3上方亮色侧视轮廓提取、旋转朝上、对称；glide纯白660像素，boost同弹体+82暗红尾焰像素；新增r77_1_boost/glide.png与build_r77_1_hd.py；missile.gd支持visual.world_scale/tail_offset_px（R77初始0.15/58，按反馈减半为0.075/58；AIM默认0.6/12）；官方/本地/构建配置更新；R77_1_HD ALL PASS。待AIM-120D新4倍贴图完成后再删旧25×33贴图，之后统一4倍；未重打包未提交。
+
+- R-77-1显示缩放减半（2026-12-31）：按用户反馈world_scale 0.15→0.075，屏幕尺寸减半为旧导弹占地1/2；贴图100×132/尾offset58不变；配置与测试同步，实机截图更新。后续规范：所有导弹用4倍画布并采用当前缩小后的R-77-1显示尺寸；等AIM-120D新图完成后也如此并删除旧25×33图。
+
+- R-77-1显示缩放回调（2026-12-31）：按用户要求比半尺寸放大20%，world_scale 0.075→0.09（旧导弹世界占地的60%）；100×132贴图与tail_offset58不变；测试/预览/实机更新。后续所有导弹仍统一4倍画布并按当前0.09档显示。
+
+- AIM-120D专属100×132 4倍精灵与旧1x清理（2026-12-31）：用另一会话最后生成的战雷AIM-120D模型45°滚转剪影，旋转朝上/补缝/镜像，得12×96白色弹体（glide480白像素，boost+82红焰）；统一world_scale0.09/tail_offset58；missile.gd与LAN代理默认改新AIM图与新默认；官方/本地/构建配置同步；按用户要求删除旧25×33的missile_boost.png、missile_glide.png及.import；AIM120D_HD ALL PASS；未重打包未提交。
+
+- 导弹1500km/h直飞速度曲线（2026-12-31）：tools/plot_missile_speed.py按60Hz生成AIM-120D与R-77-1对比图与CSV；峰值4107@6s/4296@5s，500自毁103.55s/78.60s；已发用户QQ。
+
+- 5v5模式设计确认（2026-12-31，未实装）：NvN替换为5 VS 5；玩家+4AI vs 5AI；玩家自选/其余9架官方池随机；难度加权随机；无重生、观战V循环、终局10秒；雷达/导引头/RWR全过滤友军；小地图队友白色空心小菱形；顶部蓝/红连续存活条高16px，击杀播报队列每条2秒且机型按击杀方/被杀方阵营着色；设计文档design/5v5_design.md。
+- 5v5 HUD微调（2026-12-31，未实装）：阵营色加深为蓝#1E88E5/红#D93D48；白色箭头固定在屏幕中心，击杀者机型左→右对齐箭头、被杀者机型右→左对齐，名称长短不移动箭头；条高16px不变。
+
+- 5 VS 5正式实装（2026-12-31，未打包）：SOLO→1V1/5 VS 5（替换旧NVN）；10机独立武器/雷达/AI、队伍过滤、无友伤、独立箔条；顶部连续存活条+队列击杀/组颜色+固定白箭头；阵亡观战V；10秒VICTORY/DEFEAT；5V5与MENU专项及全量回归通过。
+
+- 5v5导弹自主搜索IFF例外（2026-12-31）：盲射/数据链丢失的STRAIGHT_SEARCH/INERTIAL_SEARCH不识别敌我，可捕获除发射机外任何飞机；自主捕获的同队目标可继续跟踪并被近炸击毁；机载雷达/正常数据链锁定/机炮仍过滤友军；新增MISSILE_IFF专项通过。
+
+- Classic1v1默认新雷达/新AI（2026-12-31，未打包）：new_mechanics_classic_mode默认true；Quickstart/Solo1v1转正Debug NEW CLASSIC路径；LAN/PvP/RADAR TEST/AI VS AI仍旧；新增CLASSIC_NEW测试通过，全量36/36。
+
+- 通用机型选择页（2026-12-31）：Solo玩家/AI、Debug左右AI、LAN、PvP两人统一SELECT AIRCRAFT页面，回调式通用选择器，修正PvP误显示LEFT AI；LAN仍官方池；PICKER测试ALL PASS；预览design/aircraft_picker_unified_preview.png。
+
+- v0.30双端打包发布（2026-12-31）：Windows exe 106,275,432 bytes SHA 5e8b959d7008044bd75f88157654d802cb22daf2af76e66c34efae166dd6d319；zip 38,960,531 bytes SHA e909ca7ac47185acef8c3bde7657b36d698f86dff13ee08143c42d1ffde84b26；Android 0.30.0/code6 debug APK 29,145,417 bytes SHA 0d28bdce6e3e66a5c1bb416c694864b5e0753144c11c23fbf94b7ac162d2b338；版本/README/updates/发布说明/SHA已更新；全量37/37通过；未上传GitHub未提交。
+
+- Android v0.30.0 Beta GitHub预发布（2026-12-31）：android-v0.30.0-beta；APK 29,145,417 bytes SHA 0d28bdce6e3e66a5c1bb416c694864b5e0753144c11c23fbf94b7ac162d2b338；isPrerelease=true、非Latest（Latest仍v0.23）；已上传APK与SHA；未提交main。
+
+- v0.30 Windows正式GitHub发布（2026-12-31）：v0.30设为Latest（非预发布），资产ZIP 38,960,531 bytes SHA e909ca7ac47185acef8c3bde7657b36d698f86dff13ee08143c42d1ffde84b26 + SHA256SUMS_v0.30.txt；Android beta仍Pre-release；未提交main源码。
+
+- 新RWR白环告警音恢复（2026-12-31，v0.30后开发，未重新打包）：`RadarRwrHud.lock_tone_peak`恢复；任意白环（含常亮四级环）在时按旧节奏0.5s首声/每1s触发`radar_lock_warning.wav`原双声部池与-5.915dB，全部环消失停止；MatchController与SquadBattleController动态挂接BattleAudio；新增rwr_audio_test ALL PASS；全量38/38通过。
+
+- 新RWR红色导弹告警音恢复+Android LAN开放（2026-12-31，v0.30后开发，未重新打包）：RWR红楔形与`has_active_missile_warning()`共用判定，BattleAudio对动态RWR列表驱动旧`missile_warning_loop.wav`唯一循环（−4.172dB），最后威胁消失停止；`missile_warning_audio_test` ALL PASS；Android主菜单只隐藏Aircrafts，LAN可见，新增`permissions/internet=true`（临时APK aapt确认INTERNET），Android预览测试LAN真实点击/虚拟键盘/共用布局；新增`design/android_lan_open_preview.png`；全量39/39通过。
+
+- 5v5菜单显示/AI难度（2026-12-31，v0.30后开发，未重新打包）：SOLO顺序1V1→5v5→PVP（5v5换到原PVP行），显示5v5；5v5右侧FULLSIM50%/EXPOWER50%；`_five_weighted_difficulty`只返回2/3各50%；菜单/5v5测试更新；39/39通过；预览design/5v5_menu_preview.png已更新。
+
+- Android v0.30.0私测code7（2026-12-31）：基于最新修复导出，29,145,177 bytes，SHA e1cf43f5494b5c12a8d2c6aed8325b317e8f8a35850bb04fc1e5461018b3eebb；versionName0.30.0/code7，含INTERNET，debug v2/v3；已通过QQ机器人发给用户（仅私人测试，未改release/GitHub）。
+
+- LAN客端平滑（2026-12-31，v0.30后开发，未重新打包）：30Hz快照在Client以60Hz双快照插值（飞机位置/朝向/速度等、导弹位置/朝向）+炮弹按velocity上限80ms外推；Client输入30→60Hz；Host权威/伤害/协议不变；lan_interpolation_test ALL PASS+假Client实测1000→1500→2000；全量40/40通过；design/lan_netcode.md。
+
+- LAN客户端飞行预测（2026-12-31，v0.30后开发，未重新打包）：FlightController.network_prediction_enabled只跑飞行；Client每帧set_ai_control(当前意图)本地预测自己的飞机；快照校正>24px或>8°snap、死亡立即停；敌方仍插值/导弹插值/炮弹外推；武器伤害仍Host权威；lan_prediction_test ALL PASS；全量41/41通过；未导包。
+
+- 5v5坠机播报（2026-12-31，v0.30后开发，未重新打包）：无有效击杀者的坠机在共用FIFO中追加crash条目，显示“机型（队伍色） crashed（白）”，整行居中；有击杀者仍为击杀者→被杀者；five_v_five_test新增crash+FIFO断言；预览design/5v5_crash_feed_preview.png；全量41/41通过。
+
+- 5v5全单位爆炸音+恢复Target Destroyed（2026-12-31，v0.30后开发，未重新打包）：5v5所有单位经BattleAudio.play_aircraft_explosion(pos,true)满音量爆炸音（不按5km衰减），旧模式仍衰减；DestroyedTargetNotice恢复，仅玩家击杀敌方触发并4秒淡出；five_v_five_test新增音频/提示断言；预览design/5v5_target_destroyed_preview.png；全量41/41通过。
+
+- 更正（2026-12-31）：5v5爆炸音恢复5km距离衰减（2.5km半增益、≥5km静音），所有10架仍接线；撤销full-volume force_audible；测试更新；全量41/41通过。
+
+- 飞机RCS跟踪质量参数（2026-12-31，v0.30后开发，未重新打包）：顶层rcs（0.05–5.0，默认1；官方F-35A/Su-35S均1），新雷达required_dv=base/(rcs×箔条因子)，不改探测距离/半角/一级发现；ConfigEditor/文档同步；rcs_tracking_test ALL PASS；全量42/42通过。
+
+- 机制总览（2027-01-01，暂停开发）：新增`design/pixelbvr_mechanics_reference.md`并登记项目Documents（ce3e017b-b4eb-41a8-893a-b9a551dd9e1d）；覆盖飞行、双雷达路径/RCS/箔条、导弹导引头与q、模式规则、LAN、AI与转型复用边界；README/VERSION加暂停状态与指针。

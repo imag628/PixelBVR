@@ -3,10 +3,14 @@ extends Node
 ## LAN stage 3: host-authoritative weapons/damage with client weapon input and
 ## snapshot-driven projectile/cloud rendering. Host simulates both fighters
 ## (host player-side managers + remote client via enemy managers). Client
-## freezes local simulation, sends flight/weapon intents, applies snapshots.
+## predicts its own flight from the same input intent locally, while host keeps
+## authority over death/damage; snapshots reconcile the predicted aircraft.
 
-const INPUT_INTERVAL := 1.0 / 30.0
+const INPUT_INTERVAL := 1.0 / 60.0
 const SNAPSHOT_INTERVAL := 1.0 / 30.0
+const CLIENT_SNAPSHOT_INTERVAL := SNAPSHOT_INTERVAL
+const PREDICTION_SNAP_DISTANCE_WORLD := 24.0
+const PREDICTION_SNAP_ANGLE_RAD := 0.13962634
 const MANAGER_NAMES := [
 	"MissileManager", "EnemyMissileManager", "CannonManager",
 	"EnemyCannonManager", "ChaffField", "WeaponSelection",
@@ -35,6 +39,14 @@ var _client_weapon_missile: bool = true
 var _remote_weapon_missile: bool = true
 var _missile_proxies: Dictionary = {}
 var _client_effect_layer: Node2D
+## Client-side interpolation: no local flight simulation is changed. The newest
+## host snapshot is blended from the previous one over one snapshot interval,
+## so 30Hz authority is rendered smoothly at 60Hz physics.
+var _client_snapshot_source: Dictionary = {}
+var _client_snapshot_prev: Dictionary = {}
+var _client_snapshot_curr: Dictionary = {}
+var _client_snapshot_age: float = 0.0
+var _client_prediction_initialized: bool = false
 
 
 func _ready() -> void:
@@ -69,7 +81,12 @@ func _ready() -> void:
 			manager.set_process_unhandled_input(false)
 			manager.set_process(false)
 	if _player != null:
-		_player.set_physics_process(false)
+		# Client prediction uses the same FlightController integration as the
+		# host's remote aircraft, but never runs authoritative death/radar gates.
+		_player.set("network_prediction_enabled", true)
+		_player.set("ai_controlled", true)
+		_player.set("debug_loadout_hotkeys", false)
+		_player.set_physics_process(true)
 	if _enemy != null:
 		_enemy.set_physics_process(false)
 	if _weapon_selection != null:
@@ -91,9 +108,11 @@ func _physics_process(delta: float) -> void:
 			LanNetwork.broadcast_battle_snapshot(_build_snapshot())
 	else:
 		_handle_client_keyboard_actions()
-		_apply_client_snapshot()
-		_update_client_trails(delta)
+		_update_client_view(delta)
+		_update_remote_trail(delta)
 		_update_client_intents()
+		if _player != null:
+			_player.call("set_ai_control", _client_steer_intent(), _client_throttle_target, _client_afterburner)
 		_input_accum += delta
 		if _input_accum >= INPUT_INTERVAL:
 			_input_accum = fmod(_input_accum, INPUT_INTERVAL)
@@ -258,17 +277,116 @@ func _apply_fighter_state(fighter: Node2D, state: Dictionary) -> void:
 	fighter.set("boundary_time_remaining", float(state.get("boundary_time_remaining", 0.0)))
 
 
-func _apply_client_snapshot() -> void:
-	var snapshot := LanNetwork.battle_snapshot
-	if snapshot.is_empty():
+func _update_client_view(delta: float) -> void:
+	var raw := LanNetwork.battle_snapshot
+	if raw.is_empty():
 		return
-	_apply_fighter_state(_player, snapshot.get("client", {}))
-	_apply_fighter_state(_enemy, snapshot.get("host", {}))
-	_apply_client_weapon_state(snapshot)
-	_apply_client_missiles(snapshot.get("missiles", []))
-	if _client_effect_layer != null:
-		_client_effect_layer.call("set_bullets", snapshot.get("bullets", []))
-	_apply_client_chaff(snapshot)
+	var new_snapshot := false
+	if not is_same(raw, _client_snapshot_source):
+		_client_snapshot_source = raw
+		_client_snapshot_prev = _client_snapshot_curr
+		_client_snapshot_curr = raw
+		if _client_snapshot_prev.is_empty():
+			_client_snapshot_prev = raw
+		_client_snapshot_age = 0.0
+		new_snapshot = true
+	var alpha := clampf(_client_snapshot_age / maxf(CLIENT_SNAPSHOT_INTERVAL, 0.001), 0.0, 1.0)
+	_apply_client_snapshot_at(alpha, new_snapshot)
+	_client_snapshot_age = minf(_client_snapshot_age + delta, CLIENT_SNAPSHOT_INTERVAL)
+
+
+func _apply_client_snapshot_at(alpha: float, new_snapshot: bool) -> void:
+	var prev := _client_snapshot_prev
+	var curr := _client_snapshot_curr
+	if curr.is_empty():
+		return
+	_apply_fighter_state(_enemy, _interpolate_fighter_state(prev.get("host", {}), curr.get("host", {}), alpha))
+	_apply_client_missiles(_interpolate_missiles(prev.get("missiles", []), curr.get("missiles", []), alpha))
+	if new_snapshot:
+		# Discrete state and freshly spawned effects arrive with a new snapshot.
+		# Bullets are redrawn every frame from their snapshot velocity.
+		_reconcile_predicted_client(curr.get("client", {}))
+		_apply_client_weapon_state(curr)
+		if _client_effect_layer != null:
+			_client_effect_layer.call("set_bullets", curr.get("bullets", []))
+		_apply_client_chaff(curr)
+
+
+func _reconcile_predicted_client(authority: Dictionary) -> void:
+	if _player == null or authority.is_empty():
+		return
+	if not bool(_player.get("alive")):
+		return
+	if not bool(authority.get("alive", true)):
+		_player.call("destroy_aircraft")
+		return
+	# Non-flight state is always authoritative, even when prediction is kept.
+	for key in [
+		"state", "radar_locked", "target_in_cone", "missile_count", "max_missile_count",
+		"deep_stalled", "deep_stall_time_remaining", "in_boundary_zone", "boundary_time_remaining",
+	]:
+		if authority.has(key):
+			_player.set(key, authority[key])
+	if not _client_prediction_initialized:
+		_apply_fighter_state(_player, authority)
+		_client_prediction_initialized = true
+		return
+	var auth_pos: Vector2 = authority.get("position", _player.global_position)
+	var auth_rot := float(authority.get("rotation", _player.rotation))
+	var position_error: float = _player.global_position.distance_to(auth_pos)
+	var angle_error := absf(wrapf(auth_rot - float(_player.rotation), -PI, PI))
+	# Do not pull the predicted plane back to every delayed snapshot: the host
+	# state naturally trails the client by the network RTT. Only real drift
+	# (lost input or unexpected divergence) snaps to the host state.
+	if position_error > PREDICTION_SNAP_DISTANCE_WORLD or angle_error > PREDICTION_SNAP_ANGLE_RAD:
+		_apply_fighter_state(_player, authority)
+
+
+func _interpolate_fighter_state(previous: Dictionary, current: Dictionary, alpha: float) -> Dictionary:
+	if previous.is_empty() or current.is_empty():
+		return current
+	if not bool(previous.get("alive", true)) or not bool(current.get("alive", true)):
+		return current
+	var out := current.duplicate(false)
+	var from_pos: Vector2 = previous.get("position", current.get("position", Vector2.ZERO))
+	var to_pos: Vector2 = current.get("position", from_pos)
+	out["position"] = from_pos.lerp(to_pos, alpha)
+	out["rotation"] = lerp_angle(
+		float(previous.get("rotation", current.get("rotation", 0.0))),
+		float(current.get("rotation", 0.0)),
+		alpha
+	)
+	for key in ["speed_kmh", "throttle_percent", "current_g"]:
+		out[key] = lerpf(
+			float(previous.get(key, current.get(key, 0.0))),
+			float(current.get(key, 0.0)),
+			alpha
+		)
+	return out
+
+
+func _interpolate_missiles(previous: Array, current: Array, alpha: float) -> Array:
+	var prev_by_id := {}
+	for raw_prev in previous:
+		if raw_prev is Dictionary:
+			prev_by_id[int(raw_prev.get("id", 0))] = raw_prev
+	var out: Array = []
+	for raw_curr in current:
+		if not (raw_curr is Dictionary):
+			continue
+		var data: Dictionary = raw_curr.duplicate(false)
+		var prev: Dictionary = prev_by_id.get(int(data.get("id", 0)), {})
+		if not prev.is_empty():
+			var from_pos: Vector2 = prev.get("position", data.get("position", Vector2.ZERO))
+			var to_pos: Vector2 = data.get("position", from_pos)
+			data["position"] = from_pos.lerp(to_pos, alpha)
+			data["rotation"] = lerp_angle(
+				float(prev.get("rotation", data.get("rotation", 0.0))),
+				float(data.get("rotation", 0.0)),
+				alpha
+			)
+		out.append(data)
+	return out
 
 
 func _apply_client_weapon_state(snapshot: Dictionary) -> void:
@@ -371,8 +489,8 @@ func _request_client_action(action: String) -> void:
 		LanNetwork.send_battle_action("reload")
 
 
-func _update_client_trails(delta: float) -> void:
-	_player.call("_update_aircraft_trail", delta)
+func _update_remote_trail(delta: float) -> void:
+	# The predicted local player emits its own trail from FlightController now.
 	_enemy.call("_update_aircraft_trail", delta)
 
 

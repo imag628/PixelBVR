@@ -16,12 +16,13 @@ const FIRE_TIMER_EPSILON := 0.00001
 const DISTANCE_EPSILON := 0.0001
 
 var fire_rate_per_second: float = 5.0
-var max_ammo: int = 100
+var max_ammo: int = 60
 var burst_duration_seconds: float = 2.0
 var full_cool_seconds: float = 3.0
 var reload_seconds: float = 10.0
 var muzzle_speed_kmh: float = 3000.0
-var bullet_lifetime_seconds: float = 2.5
+var bullet_lifetime_seconds: float = 3.5
+var damage_per_hit: float = 15.0
 var heat_capacity: float = 60.0
 var heat_per_shot: float = 2.5
 var cooling_per_second: float = 20.0
@@ -55,6 +56,7 @@ func _ready() -> void:
 	reload_seconds = maxf(float(cannon.get("reload_seconds", reload_seconds)), 0.0)
 	muzzle_speed_kmh = maxf(float(cannon.get("muzzle_speed_kmh", muzzle_speed_kmh)), 1.0)
 	bullet_lifetime_seconds = maxf(float(cannon.get("bullet_lifetime_seconds", bullet_lifetime_seconds)), 0.001)
+	damage_per_hit = maxf(float(cannon.get("damage_per_hit", damage_per_hit)), 0.0)
 	heat_capacity = 60.0
 	heat_per_shot = heat_capacity / (burst_duration_seconds * fire_rate_per_second)
 	cooling_per_second = heat_capacity / full_cool_seconds
@@ -192,7 +194,7 @@ func _update_bullets(delta: float) -> void:
 			hit = closest.distance_squared_to(_player.global_position) <= fuse_radius * fuse_radius
 		if hit:
 			_bullets.remove_at(i)
-			_player.call("apply_cannon_hit")
+			_player.call("apply_cannon_hit", damage_per_hit)
 			cannon_hit_player.emit(_player.global_position)
 			continue
 		if float(bullet["age"]) >= float(bullet["lifetime"]) - 0.000001:

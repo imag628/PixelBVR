@@ -59,9 +59,10 @@
         "afterburner_trail_rate": 15.0
       },
       "flight": {
-        "empty_ab_acceleration_kmh_s": 47.63375,
+        "empty_ab_acceleration_kmh_s": 52.0,
         "dry_top_speed_kmh": 1100.0,
         "ab_top_speed_kmh": 1500.0,
+        "wave_drag_coeff": 0.25,
         "max_g": 9.0,
         "lift_corner_speed_kmh": 606.8,
         "low_speed_turn_rate_cap_deg_s": 30.0,
@@ -76,21 +77,26 @@
         "full_load_ab_top_speed_kmh": 1400.0
       },
       "defense": {
-        "cannon_max_hits": 5,
-        "cannon_reset_seconds": 5.0
+        "hit_points": 100
       },
       "cannon": {
         "fire_rate_per_second": 5.0,
-        "max_ammo": 100,
+        "max_ammo": 60,
         "burst_duration_seconds": 2.0,
         "full_cool_seconds": 3.0,
         "reload_seconds": 10.0,
         "muzzle_speed_kmh": 3000.0,
-        "bullet_lifetime_seconds": 2.5
+        "bullet_lifetime_seconds": 3.5,
+        "damage_per_hit": 15.0
       },
+      "rcs": 1.0,
       "radar": {
-        "search_range_km": 40.0,
-        "search_half_angle_deg": 60.0
+        "search_range_km": 50.0,
+        "search_half_angle_deg": 60.0,
+        "required_dv_min_kmh": 20.0,
+        "required_dv_max_kmh": 300.0,
+        "track_seconds": 2.0,
+        "drop_seconds": 3.0
       },
       "countermeasures": {
         "chaff_charges": 20,
@@ -104,16 +110,18 @@
 ### 2.1 飞机字段说明
 
 - `visual.*`：外观路径与尾迹密度，纯表现。
-- `flight.*`：飞行包线、过载、操舵响应；不含全局油门变化率。`lift_corner_speed_kmh` 是升力达到结构 `max_g` 的角点速度：低于它时可用过载按 `(v / lift_corner_speed_kmh)²` 下降（当前 9G、角点606.8km/h ⇒ 280km/h 约1.92G/13.8°/s、400km/h约3.91G/19.8°/s、606.8km/h 9G/30°/s）；高于角点后恢复结构 `max_g` 与30°/s转弯率上限的控制。`deep_stall_speed_kmh` 是该机的深度失速临界速度（当前280km/h）：低于它进入深度失速并开始全局5秒倒计时，可用过载再乘四次幂衰减。
+- `flight.*`：飞行包线、过载、操舵响应；不含全局油门变化率。`wave_drag_coeff`（官方F-35A=0.25，本地/构建副本=0）是每机唯一波阻字段；临界速度固定为全局常量`GameConfig.SUPERSONIC_DRAG_START_KMH=1250`，不在飞机JSON中。超音速波阻倍率 `W(v)=1+C×max(0,(v/1250)²−1)`；`v≤1250`时W=1，系数0关闭。总阻力在基础`k×v²`上乘W；`k=A_AB/(V_AB²×W(V_AB))`、干推加速度`A_dry=k×V_dry²×W(V_dry)`、满挂阻力倍率`V_AB²×W(V_AB)/(V_full²×W(V_full))`，使干推/空挂加力/满挂加力标称极速仍是实际可达到值。`lift_corner_speed_kmh` 是升力达到结构 `max_g` 的角点速度：低于它时可用过载按 `(v / lift_corner_speed_kmh)²` 下降（当前 9G、角点606.8km/h ⇒ 280km/h 约1.92G/13.8°/s、400km/h约3.91G/19.8°/s、606.8km/h 9G/30°/s）；高于角点后恢复结构 `max_g` 与30°/s转弯率上限的控制。`deep_stall_speed_kmh` 是该机的深度失速临界速度（当前280km/h）：低于它进入深度失速并开始全局5秒倒计时，可用过载再乘四次幂衰减。
 - `loadout.*`：挂载上限、该机唯一所配导弹 ID（`missile_id`，无可用列表/默认值两项）、满挂增重和满挂加力极速。`missile_id` 同时供玩家与敌机导弹管理器读取。`display_name` 作为锁定 HUD 的目标型号名称（当前 F-35A）。
-- `defense.*`：隐藏机炮耐久与 5 秒回满；不含边界倒计时、hitbox。
+- `defense.*`：`hit_points`为机体血量（当前官方F-35A=100）；开局/重生回满，被机炮命中时按攻击机`cannon.damage_per_hit`累计扣减，降到0立即击毁。整局不自动回血，不再有旧的`cannon_reset_seconds`；不含边界倒计时、hitbox。机炮伤害不衰减、不溢出保留到尸体、不区分部位。
 - `cannon.*`：机炮参数属于机体；温度只保留两个直观时间：
+  - `damage_per_hit`：单发伤害（当前官方F-35A=15）；`apply_cannon_hit(damage)`按攻击方数值扣血，100血目标需ceil(100/15)=7发；设计中的Su-35S为140血/25伤害。
   - `burst_duration_seconds`：从 0 热开始**连续开火到过热的承受时长**（秒）。等价算法：每发升温 = 1 /（承受时长 × 射速）；连续开火满该时长即过热。
   - `full_cool_seconds`：从**满热自然冷却到 0**的时间（秒）。等价算法：每秒散热 = 1 / 满热冷却时长。
-  - 当前官方 F-35A 数据（2026-12-29 机炮削弱）：`fire_rate_per_second=5` 发/秒、`muzzle_speed_kmh=3000` km/h；配合 `burst_duration_seconds=2`、`full_cool_seconds=3`，内部 `heat_capacity=60` 下 `heat_per_shot=60/(2×5)=6`、`cooling_per_second=20`（连发 **2.0 秒 / 10 发**过热，满热冷却 **3.0 秒**）；备弹 100、装填 10 秒、子弹寿命 2.5 秒保持不变。玩家本地 `config/aircraft.json` 中的旧数值属于可编辑副本，不随官方预设改动。
+- 当前官方 F-35A 数据（2026-12-30）：`fire_rate_per_second=5` 发/秒、`muzzle_speed_kmh=3000` km/h、`max_ammo=60` 发、`bullet_lifetime_seconds=3.5` 秒；配合 `burst_duration_seconds=2`、`full_cool_seconds=3`，内部 `heat_capacity=60` 下 `heat_per_shot=60/(2×5)=6`、`cooling_per_second=20`（连发 **2.0 秒 / 10 发**过热，满热冷却 **3.0 秒**）；装填 10 秒不变。玩家本地 `config/aircraft.json` 中的旧数值属于可编辑副本，不随官方预设改动。
   - `reload_seconds=10` 仍是过热/打空后的自动装填时间，不属于温度简化两项；装填期间继续按满热冷却速度散热。
-- `radar.*`：只保留机载雷达距离与半角；容忍、GHOST 不在飞机 JSON。`search_half_angle_deg` 可配置范围为 **1～180°**（超过90°允许，180°即全向）；`Radar.apply_config()` 夹在1～180，超出上限200会被夹为180。雷达边界虚线、小地图扇区都实时读取该值；小地图大角度用显式折线沿扫描方向绘制到180°。`search_range_km` 只改真实雷达距离/小地图半径，不改变屏幕空间两条固定160px虚线的长度。
-- `countermeasures.chaff_charges`：本机箔条最大携带量（当前20）；`countermeasures.chaff_replenish_seconds`：自动补充间隔（当前6.0秒，每满一个间隔自动+1发，不超过最大携带量；填 **0 表示不自动补充**，用完即尽）。释放冷却0.5秒与箔条云行为仍是全局规则，不写入。
+- `radar.*`：机载雷达搜索距离、半角、多目标跟踪质量门限端点与升降级时长；容忍、GHOST 不在飞机 JSON。`search_half_angle_deg` 可配置范围为 **1～180°**（超过90°允许，180°即全向）；`Radar.apply_config()` 夹在1～180，超出上限200会被夹为180。雷达边界虚线、小地图扇区都实时读取该值；小地图大角度用显式折线沿扫描方向绘制到180°。`search_range_km` 只改真实雷达距离/小地图半径，不改变屏幕空间两条固定160px虚线的长度。`required_dv_min_kmh` / `required_dv_max_kmh`（当前官方 F-35A 为 **20 / 300 km/h**）是该机雷达跟踪质量距离曲线的直接门限端点（q=1、无箔条）；起点距离仍固定 1 km、终点取该机 `search_range_km`、幂次固定 3：`x=clamp((d−1)/(search_range_km−1),0,1)`，`curve=min+(max−min)×x³`，实际门限再除以（箔条因子×目标 rcs 质量系数；机载雷达无导弹品控 q，rcs 是新多目标雷达的目标跟踪质量因子，默认1，范围0.05–5，不影响搜索距离/半角/一级发现）。`Radar.apply_config()` 会加载并夹到 min≥0、max≥min；缺省时沿用 20/300。`track_seconds`（当前官方 **2 秒**）＝ margin≥0 连续满足多久从一级升二级；`drop_seconds`（当前官方 **3 秒**）＝ margin<0 连续低质量多久从跟踪降回一级（并清光标/锁定）；加载时夹 ≥0.001 秒，缺省 2/3。出界 1 秒容忍、GHOST 5 秒仍为全局规则。
+- `rcs`：目标 RCS 质量系数（无量纲，默认1.0，配置范围0.05–5.0；当前官方F-35A与Su-35S都为1.0，因此当前平衡不变）。这是新多目标雷达的目标跟踪质量因子，不是本机雷达作用距离：`Δv_req = Δv_req_base ÷ (rcs × 箔条因子)`；高RCS更易升到跟踪/锁定，低RCS更难。不改变`search_range_km`、搜索半角或一级发现。旧LAN/PvP雷达不使用Δv门限，不套用。
+- `countermeasures.chaff_charges`：本机箔条最大携带量（当前官方F-35A=18；本地/构建副本仍为20）；`countermeasures.chaff_replenish_seconds`：自动补充间隔（官方F-35A=7.0秒；本地/构建副本仍为6.0秒；每满一个间隔自动+1发，不超过最大携带量；填 **0 表示不自动补充**，用完即尽）。释放冷却0.5秒与箔条云行为仍是全局规则，不写入。
 - 已从上一版飞机结构删除：`throttle_rate_percent_s`、`hit_radius_km`、`boundary_limit_seconds`、`heat_capacity`、`heat_per_shot`、`cooling_per_second`、`muzzle_offset_world_px`、`lock_tolerance_seconds`、`ghost_fade_seconds`、`chaff_cooldown_seconds`、`spawn_defaults`；以及 2026-12-29 删除的整个 `rwr` 块 / `rwr.enemy_tracking_warning_half_angle_deg`（白色告警响应半角）。旧 `RwrHud` 与 `EnemyAI` 的白环/告警改为全向，不再读取此飞机参数。
 
 ## 3. 导弹 JSON 定稿结构（当前标准主动雷达导弹）
@@ -127,14 +135,16 @@
       "display_name": "AIM-120D",
       "description": "老美常用的120D，不是区啊",
       "visual": {
-        "boost_sprite": "res://assets/sprites/missile_boost.png",
-        "glide_sprite": "res://assets/sprites/missile_glide.png",
+        "boost_sprite": "res://assets/sprites/aim_120d_boost.png",
+        "glide_sprite": "res://assets/sprites/aim_120d_glide.png",
+        "world_scale": 0.09,
+        "tail_offset_px": 58.0,
         "trail_rate": 25.0
       },
       "propulsion": {
         "power_seconds": 6.0,
-        "boost_acceleration_kmh_s": 519.86038542,
-        "drag_coeff": 2.5672117798516493e-5,
+        "boost_acceleration_kmh_s": 600.0,
+        "drag_coeff": 1.8e-5,
         "self_destruct_speed_kmh": 500.0
       },
       "agility": {
@@ -143,7 +153,7 @@
         "turn_deadtime_seconds": 4.0,
         "turn_rate_cap_deg_s": 60.0,
         "lift_corner_speed_kmh": 674.3,
-        "turn_drag_c": 1.0
+        "turn_drag_c": 3.0
       },
       "seeker": {
         "range_km": 12.0,
@@ -168,7 +178,7 @@
 
 ### 3.1 导弹字段说明（本轮确认后）
 
-- `visual.*`：助推/滑翔贴图与尾迹生成率，纯表现。
+- `visual.*`：助推/滑翔贴图、`world_scale`（所有导弹统一100×132 4倍画布后的默认**0.09**，为旧1x导弹世界占地的60%；旧默认0.6已退役）、`tail_offset_px`（默认**58**，纹理像素，尾迹发射锚点；旧默认12已退役）与`trail_rate`，纯表现。AIM-120D和R-77-1的visual都显式填0.09/58，以便以后逐弹微调。
 - `propulsion.*`：6 秒动力段、加速度、二次阻力系数、速度自毁阈值；没有 lifetime/40 秒字段。
 - `agility.*`：前 4 秒 5G 僵直、之后 20G、60°/s 硬上限、转弯额外阻力系数。`lift_corner_speed_kmh`（当前674.3）是导弹升力达到正常20G的角点速度：低于它时可用过载为 `20G×(v/lift_corner_speed_kmh)²`，实际最大转弯率随速度下降；高于它后按20G结构过载与60°/s上限约束。导弹没有失速/深度失速与倒计时，速度≤500km/h时仍直接自毁。该模型下的实例转弯率：500km/h约11.0G/44.5°/s、600km/h约15.8G/53.4°/s、674.3km/h 20G/60°/s、1000km/h约40.5°/s、1500km/h约27.0°/s；前4秒5G僵直期仍取 min(5G, 升力限制)。
 - `seeker.range_km`：主动雷达距离 **12km**，同时也是锁定质量距离曲线的终点；搜索半角 15°、已捕获/数据链交接半角 45°。

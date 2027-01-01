@@ -6,8 +6,10 @@
       "display_name": "AIM-120D",
       "description": "主动雷达空空导弹；具备数据链与近炸引信",
       "visual": {
-        "boost_sprite": "res://assets/sprites/missile_boost.png",
-        "glide_sprite": "res://assets/sprites/missile_glide.png",
+        "boost_sprite": "res://assets/sprites/aim_120d_boost.png",
+        "glide_sprite": "res://assets/sprites/aim_120d_glide.png",
+        "world_scale": 0.09,
+        "tail_offset_px": 58.0,
         "trail_rate": 25.0
       },
       "propulsion": {
@@ -35,6 +37,48 @@
         "required_dv_min_kmh": 20.0,
       "required_dv_max_kmh": 300.0,
         "low_quality_grace_seconds": 3.0
+      },
+      "warhead": {
+        "fuse_radius_km": 0.2,
+        "proximity_fuse_enabled": true
+      }
+    },
+    {
+      "id": "r77_1",
+      "display_name": "R-77-1",
+      "description": "短程高机动主动雷达空空导弹",
+      "visual": {
+        "boost_sprite": "res://assets/sprites/r77_1_boost.png",
+        "glide_sprite": "res://assets/sprites/r77_1_glide.png",
+        "world_scale": 0.09,
+        "tail_offset_px": 58.0,
+        "trail_rate": 25.0
+      },
+      "propulsion": {
+        "power_seconds": 5.0,
+        "boost_acceleration_kmh_s": 800.0,
+        "drag_coeff": 2.4e-5,
+        "self_destruct_speed_kmh": 500.0
+      },
+      "agility": {
+        "turn_g_normal": 26.0,
+        "turn_g_deadtime": 6.0,
+        "turn_deadtime_seconds": 2.5,
+        "turn_rate_cap_deg_s": 65.0,
+        "lift_corner_speed_kmh": 600.0,
+        "turn_drag_c": 3.0
+      },
+      "seeker": {
+        "range_km": 10.0,
+        "search_half_angle_deg": 20.0,
+        "track_half_angle_deg": 60.0
+      },
+      "lock_quality": {
+        "quality_roll_min": 0.9,
+        "quality_roll_max": 1.1,
+        "required_dv_min_kmh": 80.0,
+        "required_dv_max_kmh": 300.0,
+        "low_quality_grace_seconds": 2.5
       },
       "warhead": {
         "fuse_radius_km": 0.2,

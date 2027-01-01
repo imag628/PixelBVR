@@ -87,6 +87,13 @@ func _is_missile_selected() -> bool:
 
 
 func _try_fire(target_override: Node2D = null) -> bool:
+	if (
+		target_override != null
+		and is_instance_valid(target_override)
+		and not str(_player.get("team_id")).is_empty()
+		and str(target_override.get("team_id")) == str(_player.get("team_id"))
+	):
+		return false
 	if not _player.call("consume_missile"):
 		return false
 	var missile: Node2D = MissileScript.new()

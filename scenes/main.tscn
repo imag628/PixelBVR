@@ -193,7 +193,7 @@ player_path = NodePath("../PlayerFighter")
 tracker_path = NodePath("../TargetTracker")
 
 [node name="Camera2D" type="Camera2D" parent="BattleView/BattleViewport/World"]
-zoom = Vector2(3.306666667, 3.306666667)
+zoom = Vector2(4.96, 4.96)
 ignore_rotation = true
 script = ExtResource("42_camera_inertia")
 target_path = NodePath("../PlayerFighter")
@@ -233,7 +233,7 @@ missile_manager_path = NodePath("../BattleView/BattleViewport/World/MissileManag
 layout_mode = 0
 offset_left = 32.0
 offset_top = 524.0
-offset_right = 480.0
+offset_right = 568.0
 offset_bottom = 760.0
 mouse_filter = 2
 script = ExtResource("10_flight_readout")

@@ -88,6 +88,10 @@ func _ready() -> void:
 
 
 func _on_player_destroyed(_world_position: Vector2) -> void:
+	# 5 VS 5 keeps the match alive after the human dies: SquadBattleController
+	# takes over the camera/spectator flow and only team elimination ends it.
+	if GameConfig.five_v_five_mode:
+		return
 	_begin_death_transition()
 
 

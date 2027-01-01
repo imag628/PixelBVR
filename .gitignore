@@ -1,4 +1,4 @@
-﻿# Godot 4 import cache, editor state and export credentials
+# Godot 4 import cache, editor state and export credentials
 .godot/
 
 # Exported builds and temporary files
@@ -19,3 +19,9 @@ config/config_errors.txt
 # Local Python tooling caches
 __pycache__/
 *.pyc
+
+# Third-party / locally derived reference renders: inspection only, do not redistribute
+design/reference/candidates/
+design/reference/aim120d_rot45_silhouette.png
+design/reference/aim_120d_side_silhouette.png
+design/reference/j_10c_top_silhouette.png

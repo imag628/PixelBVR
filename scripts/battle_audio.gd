@@ -59,6 +59,7 @@ var _hit_next: int = 0
 var _pool_next: Dictionary = {}
 var _player: Node2D
 var _enemy_missiles: Node
+var _rwr_audio_sources: Array[Node] = []
 
 
 func _ready() -> void:
@@ -90,13 +91,14 @@ func _ready() -> void:
 			cannon.connect("cannon_hit_aircraft", Callable(self, "_on_cannon_hit"))
 	else:
 		push_warning("BattleAudio: cannon manager not found")
-	var enemy := get_node_or_null(enemy_path)
-	if enemy != null and enemy.has_signal("destroyed"):
-		enemy.connect("destroyed", Callable(self, "_on_aircraft_destroyed"))
-	else:
-		push_warning("BattleAudio: enemy / destroyed signal not found")
-	if _player != null and _player.has_signal("destroyed"):
-		_player.connect("destroyed", Callable(self, "_on_aircraft_destroyed"))
+	if not GameConfig.five_v_five_mode:
+		var enemy := get_node_or_null(enemy_path)
+		if enemy != null and enemy.has_signal("destroyed"):
+			enemy.connect("destroyed", Callable(self, "_on_aircraft_destroyed"))
+		else:
+			push_warning("BattleAudio: enemy / destroyed signal not found")
+		if _player != null and _player.has_signal("destroyed"):
+			_player.connect("destroyed", Callable(self, "_on_aircraft_destroyed"))
 	if _player != null and _player.has_signal("cannon_hit_taken"):
 		_player.connect("cannon_hit_taken", Callable(self, "_on_cannon_hit"))
 
@@ -114,6 +116,21 @@ func _ready() -> void:
 	var rwr := get_node_or_null(rwr_hud_path)
 	if rwr != null and rwr.has_signal("lock_tone_peak"):
 		rwr.connect("lock_tone_peak", Callable(self, "_on_lock_tone_peak"))
+
+
+## RadarRwrHud is created after BattleAudio's _ready by MatchController (and by
+## the 5v5 controller), so those owners call this once after adding the node.
+## It reuses the exact legacy radar-lock stream, voice pool and volume.
+func attach_rwr_audio_source(rwr: Node) -> void:
+	if rwr == null or not is_instance_valid(rwr):
+		return
+	if not rwr.has_signal("lock_tone_peak"):
+		return
+	var callback := Callable(self, "_on_lock_tone_peak")
+	if not rwr.is_connected("lock_tone_peak", callback):
+		rwr.connect("lock_tone_peak", callback)
+	if not _rwr_audio_sources.has(rwr):
+		_rwr_audio_sources.append(rwr)
 
 
 func _enable_loop(stream: AudioStream) -> void:
@@ -142,8 +159,18 @@ func _process(_delta: float) -> void:
 	if _missile_warning_player == null:
 		return
 	var warning_active := false
+	# New multi-source RWRs: any red wedge (including several 5v5 enemy missile
+	# managers) drives the same legacy loop. The old manager check below stays
+	# as the fallback for legacy RwrHud modes, so LAN/PvP keep their old path.
+	for raw_rwr in _rwr_audio_sources:
+		var rwr := raw_rwr as Node
+		if rwr == null or not is_instance_valid(rwr):
+			continue
+		if rwr.has_method("has_active_missile_warning") and bool(rwr.call("has_active_missile_warning")):
+			warning_active = true
+			break
 	if _player != null and bool(_player.get("alive")) and _enemy_missiles != null and is_instance_valid(_enemy_missiles):
-		if _enemy_missiles.has_method("get_active_radar_threats"):
+		if not warning_active and _enemy_missiles.has_method("get_active_radar_threats"):
 			var threats: Array = _enemy_missiles.call("get_active_radar_threats")
 			warning_active = not threats.is_empty()
 	if warning_active:
@@ -237,6 +264,13 @@ func _pick_rotating_voice(pool: Array[AudioStreamPlayer], key: String) -> AudioS
 
 
 func _on_aircraft_destroyed(world_position: Vector2) -> void:
+	play_aircraft_explosion(world_position)
+
+
+## Reusable 5v5 entry point (SquadBattleController calls it once for every
+## destroyed unit). Explosion sound is positional in every mode: all 5v5
+## units share the original 5 km distance attenuation.
+func play_aircraft_explosion(world_position: Vector2) -> void:
 	if _explosion_player == null:
 		return
 	var gain := get_attenuation_gain(world_position)

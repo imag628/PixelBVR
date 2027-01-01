@@ -59,6 +59,7 @@ func _ready() -> void:
 	GameConfig.ai_vs_ai_mode = false
 	GameConfig.radar_test_mode = false
 	GameConfig.new_mechanics_classic_mode = false
+	GameConfig.five_v_five_mode = false
 	_create_overlay()
 	_build_shared_world()
 	_build_p2_view_shell()
@@ -82,6 +83,7 @@ func _build_shared_world() -> void:
 	GameConfig.ai_vs_ai_mode = false
 	GameConfig.radar_test_mode = false
 	GameConfig.new_mechanics_classic_mode = false
+	GameConfig.five_v_five_mode = false
 	GameConfig.selected_player_aircraft_id = PvpConfig.p1_aircraft_id
 	GameConfig.selected_player_aircraft_official = PvpConfig.p1_aircraft_official
 	GameConfig.selected_ai_aircraft_id = PvpConfig.p2_aircraft_id

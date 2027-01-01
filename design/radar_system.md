@@ -1,6 +1,6 @@
 # PixelBVR 新雷达与 RADAR TEST 调试模式（玩家端 + 导弹数据链 + 多来源 RWR + Classic/Quickstart 正式接入）
 
-日期：2026-12-29（v0.23 后开发；玩家端新雷达已接入 Classic/Quickstart 正式单机，其余正式模式待 AI/联网）
+日期：2026-12-29起（v0.23 后开发）。**2026-12-31更新：正式 Classic 1v1（Quickstart / Solo 1v1）已默认转正 Debug NEW CLASSIC 的新玩家雷达 + 新 AI 雷达路径；LAN、本地 PvP、RADAR TEST、AI VS AI仍走各自旧路径；旧逻辑可由测试显式回退。**
 
 ## 范围
 
@@ -20,10 +20,10 @@
   - 二级＝跟踪（质量自动）；
   - 三级＝光标（玩家选择，唯一）；
   - 四级＝锁定（玩家选择，唯一）。
-- 覆盖仍使用该机 `Radar.search_range_km` / `search_half_angle_deg`（默认 40 km / ±60°）。
+- 覆盖仍使用该机 `Radar.search_range_km` / `search_half_angle_deg`（官方 F-35A 当前 **50 km / ±60°**；代码回退默认 50 km / ±60°，玩家本地可编辑副本保持 40 km）。
 - `Δv = |dot(目标速度 km/h, 本机→目标视线单位向量)|`。静止靶机 Δv=0，无法升级；本调试模式的三架靶机按用户确认以 700 km/h 朝玩家初始点直线巡航，提供真实径向速度。
 - `x = clamp((d − 1) / (search_range_km − 1), 0, 1)`；`Δv_req_base = 20 + 280 × x³`。
-- 机载雷达没有每发品控 q；`Δv_req = Δv_req_base ÷ 该目标箔条因子`，`MARGIN = Δv − Δv_req`。
+- 机载雷达没有每发品控 q；跟踪质量替代性地受目标 `rcs` 影响（无量纲 0.05–5，默认1）：`Δv_req = Δv_req_base ÷ (目标 rcs × 该目标箔条因子)`，`MARGIN = Δv − Δv_req`。`rcs` 越高越容易升级到跟踪/锁定，越低越难；它不改变 `search_range_km`、半角或一级发现名册。旧 LAN/PvP 雷达没有 Δv 门限，不套用。
 - `MARGIN ≥ 0` 连续 2 秒升二级；`MARGIN < 0` 连续 3 秒时二级降回一级，三级/四级直接清除并回一级。
 - 离开覆盖后 1 秒容忍：容忍内目标仍是有效目标（按原等级显示），升级/降级计时继续；超过 1 秒变 GHOST。
 - 重新进入覆盖（无论是否在 1 秒容忍内）从一级重新累计；如果该目标还有正在淡出的 GHOST，再入时立即移除它的 GHOST。
@@ -91,7 +91,7 @@
 - **每个敌方雷达源独立判定**：只要该敌方雷达当前有玩家的存活、非 GHOST 快照（≥1 级，含 1 秒出离容忍），就为它画一个白环；多个白环同时显示、可互相重叠，不做优先级合并。每个环以玩家为圆心、指向对应敌方雷达的真实世界方位；采用全向显示。**2026-12-29 已删除飞机的 `rwr.enemy_tracking_warning_half_angle_deg` 参数，旧 `RwrHud` 与新多来源 RWR 统一全向**。
 - **白环半角 10°**（旧为 20°）；半径、厚度、点距/点大小沿用旧 RWR 的世界参考值（Android 仍整体 ×2）。
 - **呼吸/常亮**：普通白环整体透明在 25%–100% 间呼吸，周期 1 秒；若某敌方雷达已把玩家锁为**四级**，对应这个来源的白环**常亮（保持最亮）**，其余仍呼吸。存在呼吸环时推进全局呼吸计时；没有呼吸环时计时清零。全部白环消失后不绘制；回到覆盖重新从一级（呼吸）开始。
-- **红色来袭主动雷达导弹告警不变**：沿用旧 `RwrHud` 的楔形几何（内缘 200/外缘 248、2px 横线、间距 5、半角 ±1.25°）、常亮、与白环的叠放顺序（红先画、白后画），仍从 `EnemyMissileManager.get_active_radar_threats()` 取威胁。新白环音效按确认留到后续，本轮不接。
+- **红色来袭主动雷达导弹告警不变**：沿用旧 `RwrHud` 的楔形几何（内缘 200/外缘 248、2px 横线、间距 5、半角 ±1.25°）、常亮、与白环的叠放顺序（红先画、白后画），仍从 `EnemyMissileManager.get_active_radar_threats()` 取威胁。白环告警音已在 2026-12-31 恢复，见文末。
 
 ### 正式模式接入（2026-12-29，Classic / Quickstart 玩家端）
 
@@ -137,7 +137,7 @@
 
 - 多目标 AI 主体（>1 敌机：逐目标档案、每目标弹效分配、多目标侧飞/格斗/防御归属仍待；当前 Solo/AI VS AI 的 1v1 AI 新雷达一二四级、锁定、导弹绑定已接入）；
 - LAN/PvP 新雷达同步、PvP P2 N/M 绑定；
-- 新雷达音效（正式单机新 RWR 仍未接旧锁告警音）；
+- 新雷达其它音效（白环告警音已恢复；其余待后续）；
 - 大搜索半角布局已确认采用 **A 方案（真实相对方位、全向）**：1–3 级图标始终放在以本机为圆心、半径 160 参考像素的 360° 不可见圆上，`marker_radial` 用 wrap 到 ±π 的真实相对方位；>90° 目标可显示在侧后方，180° 自然成整圈；不压回前向弧、不额外画弧线；范围虚线保持现状（180° 两条边界射线在正后方重合，不做边界圆）；
 - 图标尺寸（圆 6px、线 2px；三级空心三角外接圆半径 12px、描边 2.5px；小地图圆/短横等）已按用户反馈微调；三级三角经历 10px 实心 → 18px 空心 → 15px 空心 → 12px 空心的调整，当前为 2026-12-29 最终值。
 
@@ -155,7 +155,7 @@
   - 无四级发射进入 `STRAIGHT_SEARCH` 且无绑定目标；目标进入自身 ±15° / 12 km 后自主捕获并转 `ACTIVE_TRACK`；
 - 真实发射命中：导弹从数据链进入自身 `ACTIVE_TRACK`，通过近炸击毁绑定的 R2，随后从管理器移除。
 - 新增 `tools/radar_rwr_test.gd`，`RADAR_RWR RESULT ALL PASS`：
-  - RADAR TEST 挂载新 `RadarRwrHud`、旧 `RwrHud` 保持隐藏；白环半角 10°；3 个敌方测试雷达各产生一个独立白环且指向各自真实方位；初期全部呼吸且亮度随时间变化；新 RWR 未接旧呼吸峰值音效；
+  - RADAR TEST 挂载新 `RadarRwrHud`、旧 `RwrHud` 保持隐藏；白环半角 10°；3 个敌方测试雷达各产生一个独立白环且指向各自真实方位；初期全部呼吸且亮度随时间变化；新 RWR 已恢复旧呼吸峰值告警音并接回 BattleAudio；
   - 玩家转向背向时 3 环仍在（全向）；2 秒跟踪后三架测试雷达各自自动锁四级，对应三环全部常亮且无呼吸调制；
   - 飞出全部敌方雷达覆盖：1 秒容忍内 3 环保留，超过 1 秒全部消失（GHOST 不算发现）；回到覆盖后重新出现 3 个一级呼吸环。
 - 新增 `tools/formal_radar_test.gd`，`FORMAL_RADAR RESULT ALL PASS`（Classic 正式单机场景，不是 RADAR TEST）：
@@ -208,3 +208,28 @@
 ### 多敌格斗与防御归属（2026-12-29）
 
 - 多敌格斗：≤3km 选提前量夹角最小；每敌各1枚格斗弹，重入视距重置额度；额度用完转机炮；丢失视距30s且导弹不紧张退出格斗。防御：告警亮起时最近已知敌机/GHOST 来源，按记忆机型计算该告警逃逸标准；未知→三九。待换锁滞回/搜索提示/IFF。
+
+### 2026-12-31：正式 Classic 1v1 默认转正新雷达/新AI
+
+- `GameConfig.new_mechanics_classic_mode`默认改为true；Quickstart与Solo→1V1→START均保持true。`MatchController`正式挂玩家新`RadarSystem`、`RadarMarksWorld`、`RadarReadoutHud`、`RadarRwrHud`并隐藏旧`LockHud`/`LockBearing`/`RwrHud`；玩家`MissileManager`绑定新雷达；`EnemyFighter`的AI也走新AI自建`AIRadarSystem_EnemyFighter`、多目标与数据链路径。
+- `LAN`、本地PvP、`RADAR TEST`、`AI VS AI`显式清false或保持无新机制；`five_v_five_mode`仍走独立5v5控制器（创建时也清false，但5v5单位单独启用新AI/雷达）。默认AI VS AI（含命令行）不会误用新Classic分支：`MatchController._enter_tree`对AI VS AI/RADAR TEST/LAN/PvP通用清false。
+- 旧单目标路径保留为`new_mechanics_classic_mode=false`回退，`classic_rollback_test.gd`继续覆盖；新增`tools/classic_new_radar_test.gd`通过Quickstart和Solo两条真实菜单路径验证默认已挂新雷达/新AI、旧锁HUD隐藏、导弹管理器绑定新雷达且无5v5对象。
+
+### 2026-12-31：新多来源 RWR 白环告警音恢复
+
+- `RadarRwrHud` 新增旧信号 `lock_tone_peak`，并用独立于视觉呼吸的告警计时器驱动：任意白环存在（无论呼吸环还是一直常亮的四级环）时，按旧 `RwrHud` 节奏——激活后 0.5s 第一声，之后每 1.0s 一声——发出该信号；所有白环消失立即复位，重新出现重新从 0.5s 开始。全为常亮环时视觉呼吸计时为 0，告警脉冲仍继续。
+- `BattleAudio.attach_rwr_audio_source(rwr)` 把新 RWR 接到旧 `_on_lock_tone_peak()`，复用同一 `radar_lock_warning.wav`、双声部池与 `lock_warning_volume_db = -5.915 dB`（不新建或改写音效）。`MatchController._mount_new_radar_visuals()`（RADAR TEST、Classic/Quickstart）与 `SquadBattleController` 的玩家 RWR（5v5）在创建后调用；旧 `RwrHud` 仍连接到原路径，但新雷达模式下旧 RWR 隐藏且 `set_process(false)`，不会重复触发。
+- 新增 `tools/rwr_audio_test.gd`（`RWR_AUDIO RESULT ALL PASS`）：新 RWR 信号存在、BattleAudio 已连接、使用旧双声部池与 −5.915 dB；白环存在产生第一声并持续周期性触发；三环全成为四级常亮后仍继续；飞离覆盖全部白环消失后 75 帧内不再有新脉冲。`radar_rwr_test` 的原“新 RWR 未接旧音效”断言改为“已接旧音效”；`classic_new_radar_test`、`five_v_five_test` 增加音频挂接断言。
+
+### 2026-12-31：新多来源 RWR 红色导弹告警音恢复
+
+- `RadarRwrHud.get_active_missile_warnings()` / `has_active_missile_warning()` 成为红色楔形绘制与音频的共同判定：玩家存活、任一敌方导弹管理器（5v5 的多个红色管理器，或 RADAR TEST / Classic 的旧 `EnemyMissileManager`）报告活跃主动雷达威胁且方位非零；无红楔形时不发声。
+- `BattleAudio.attach_rwr_audio_source()` 把新 RWR 加入 `_rwr_audio_sources`；`BattleAudio._process()` 每帧询问它们的 `has_active_missile_warning()`。任意一个新的红告警为真时，沿用原有唯一 `_missile_warning_player`（`missile_warning_loop.wav`，−4.172 dB，`LOOP_FORWARD`）；最后一个红威胁消失后立即停止。旧 `EnemyMissileManager` 轮询在未挂新 RWR（LAN、PvP、旧单目标路径）继续作为回退；旧 `RwrHud` 的旧音路未改，新雷达模式下旧 HUD 隐藏且停止处理，所以不会叠放两个循环。
+- 新增 `tools/missile_warning_audio_test.gd`（`MISSILE_AUDIO RESULT ALL PASS`）：5v5 中旧 `EnemyMissileManager` 为空、仅两个不同红色管理器各有一个主动雷达威胁时，新 RWR 同时识别两条红告警；唯一旧循环从静音变播放；移除一个后仍播放；移除最后一条后 RWR 清空红告警并立即停止。测试假威胁带 `alive=true`，不影响 AI 传感器。全量回归 39/39 通过。
+
+### 2026-12-31：RCS 跟踪质量 q（简化方案）
+
+- 用户确认不做四次方根探测距离，只让目标 `rcs` 直接影响新多目标雷达的跟踪质量。飞机配置新增顶层无量纲 `rcs`（0.05–5.0，默认1.0；官方 F-35A/Su-35S 均1.0保持现状）。
+- `required_dv = required_base / (rcs × 箔条因子)`；搜索距离/半角/一级发现、升降级计时、GHOST 不变。高 RCS 更易升为跟踪/锁定；低 RCS 门限更高更难跟踪。旧 LAN/PvP 雷达无 Δv 门限，不套用。
+- `RadarSystem` 的 entry/快照增加 `rcs_quality`；FlightController 从飞机配置加载 rcs 并夹取。ConfigEditor 新增 `rcs`（0.05–5.0）及中英说明。
+- 验证：`tools/rcs_tracking_test.gd` → `RCS RESULT ALL PASS`（配置/编辑器/加载、0.5 令基础门槛×2、2.0 令×0.5、检测名册不变、0/100 被夹到0.05/5.0）；全量回归42/42。预览图：`design/rcs_tracking_preview.png`。

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bbgmta8kurttr"
-path="res://.godot/imported/missile_boost.png-48e21fb5bd12ecee18a147568eb21f8a.ctex"
+uid="uid://c2ys61aed5stk"
+path="res://.godot/imported/r77_1_boost.png-a542eeb4669485cd36eb34c1f78cf265.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/missile_boost.png"
-dest_files=["res://.godot/imported/missile_boost.png-48e21fb5bd12ecee18a147568eb21f8a.ctex"]
+source_file="res://assets/sprites/r77_1_boost.png"
+dest_files=["res://.godot/imported/r77_1_boost.png-a542eeb4669485cd36eb34c1f78cf265.ctex"]
 
 [params]
 

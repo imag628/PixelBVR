@@ -63,9 +63,10 @@ aircraft.json
 - loadout.full_load_ab_top_speed_kmh：满挂载后的加力极速。
 - cannon.max_ammo：机炮备弹；cannon.fire_rate_per_second：射速（发/秒）。
 - cannon.burst_duration_seconds / full_cool_seconds / reload_seconds：连射时长/冷却/装填时间。
-- cannon.muzzle_speed_kmh：炮口速度；cannon.bullet_lifetime_seconds：子弹寿命。
-- defense.cannon_max_hits：被机炮命中的最大次数（耐久）；defense.cannon_reset_seconds：未再受伤时重置间隔。
-- radar.search_range_km / radar.search_half_angle_deg：雷达搜索距离与半角。
+- cannon.muzzle_speed_kmh：炮口速度；cannon.bullet_lifetime_seconds：子弹寿命；cannon.damage_per_hit：机炮单发伤害。
+- defense.hit_points：机体血量（官方F-35A=100）；开局/重生回满，被机炮命中时按攻击方的 damage_per_hit 累计扣减，归零立即击毁，整局不自动回血。
+- rcs：目标 RCS 质量系数（无量纲，默认1.0，范围0.05–5.0）。只影响新多目标雷达的跟踪质量：`required_dv = 基础门限/(rcs×箔条因子)`；越高越容易跟踪/锁定，越低越难。不改变搜索距离/半角或一级发现范围；旧LAN/PvP雷达不使用该Δv门限。
+- radar.search_range_km / radar.search_half_angle_deg / radar.required_dv_min_kmh / radar.required_dv_max_kmh / radar.track_seconds / radar.drop_seconds：雷达搜索距离、半角、跟踪质量门限上下限（km/h，距离曲线起点固定1km、终点=search_range_km、幂次固定3）与升二级/低质量降一级的连续时长（秒）。
 - countermeasures.chaff_charges：每轮箔条发数；chaff_replenish_seconds：自动补充间隔（秒，0 可关闭补充）。
 
 missiles.json

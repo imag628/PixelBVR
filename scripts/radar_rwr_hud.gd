@@ -10,10 +10,15 @@ extends Node2D
 ## brightness. New RWR white-ring half-angle is 10 degrees (old RwrHud: 20).
 ##
 ## Red incoming active-radar missile warnings retain the old geometry, draw
-## order and full-strength behaviour; white rings are drawn after red. New RWR
-## lock audio is intentionally not wired here yet.
+## order and full-strength behaviour; white rings are drawn after red.
+## The old lock-tone pulse is restored: whenever at least one white ring is
+## present, emit `lock_tone_peak` at the legacy breathing-peak cadence
+## (first at 0.5s, then once per period). A steady-only (all level 4) ring set
+## still keeps pulsing; all rings gone resets the timer. BattleAudio plays the
+## same radar_lock_warning.wav through the same two-voice pool as the old RwrHud.
 
 const REFERENCE_CAMERA_ZOOM := 3.306666667
+signal lock_tone_peak
 
 @export var player_path: NodePath
 @export var missile_manager_path: NodePath
@@ -36,10 +41,14 @@ const MISSILE_WARNING_HALF_ANGLE_DEG := 1.25
 
 var _player: Node2D
 var _enemy_missiles: Node
+var _enemy_missile_managers: Array = []
 var _sources: Array = []
 var _dot_offsets: Array[Vector2] = []
 var _breath_time: float = 0.0
 var _breathing_active: bool = false
+var _warning_active: bool = false
+var _warning_time: float = 0.0
+var _next_tone_time: float = 0.0
 
 
 func _ready() -> void:
@@ -65,6 +74,15 @@ func set_sources(sources: Array) -> void:
 	_sources = sources.duplicate()
 	_breath_time = 0.0
 	_breathing_active = false
+	_warning_active = false
+	_warning_time = 0.0
+	_next_tone_time = 0.0
+	queue_redraw()
+
+
+## 5v5: the human's RWR must watch every hostile launcher, not one pair.
+func set_missile_managers(managers: Array) -> void:
+	_enemy_missile_managers = managers.duplicate()
 	queue_redraw()
 
 
@@ -104,6 +122,10 @@ func get_active_rings() -> Array[Dictionary]:
 		var active_snapshot: Dictionary = {}
 		for raw_snapshot in snapshots:
 			var snapshot: Dictionary = raw_snapshot
+			# A 5v5 enemy radar has many blue targets. Only its snapshot for the
+			# human player counts toward the human's own RWR.
+			if snapshot.get("target") != _player:
+				continue
 			if bool(snapshot.get("ghost", false)):
 				continue
 			active_snapshot = snapshot
@@ -140,6 +162,24 @@ func _process(delta: float) -> void:
 	else:
 		_breathing_active = false
 		_breath_time = 0.0
+	# White-ring audio follows the legacy RwrHud cadence, independent of
+	# whether the rings are breathing or all steady (level-4 locked).
+	var warning_active := not rings.is_empty()
+	if warning_active:
+		if not _warning_active:
+			_warning_active = true
+			_warning_time = 0.0
+			_next_tone_time = maxf(breath_period_s, 0.001) * 0.5
+		else:
+			_warning_time += delta
+			var tone_period := maxf(breath_period_s, 0.001)
+			while _warning_time >= _next_tone_time:
+				lock_tone_peak.emit()
+				_next_tone_time += tone_period
+	else:
+		_warning_active = false
+		_warning_time = 0.0
+		_next_tone_time = 0.0
 	queue_redraw()
 
 
@@ -172,15 +212,8 @@ func _draw() -> void:
 
 
 func _draw_missile_warnings(center: Vector2) -> void:
-	if _enemy_missiles == null or _player == null:
-		return
-	var threats: Array = _enemy_missiles.call("get_active_radar_threats")
-	for missile in threats:
-		if not is_instance_valid(missile):
-			continue
+	for missile in get_active_missile_warnings():
 		var direction: Vector2 = missile.global_position - _player.global_position
-		if direction.is_zero_approx():
-			continue
 		var bearing := direction.angle()
 		var half_angle := deg_to_rad(MISSILE_WARNING_HALF_ANGLE_DEG)
 		var left_angle: float = bearing - half_angle
@@ -197,3 +230,33 @@ func _draw_missile_warnings(center: Vector2) -> void:
 				false
 			)
 			radius += missile_warning_line_spacing_world
+
+
+## Same red-warning predicate used by the draw code. BattleAudio reads this to
+## drive its single legacy missile_warning_loop.wav voice, so every red wedge
+## (any hostile active-radar missile across all managers) owns the warning loop.
+func has_active_missile_warning() -> bool:
+	return not get_active_missile_warnings().is_empty()
+
+
+func get_active_missile_warnings() -> Array[Node2D]:
+	var active: Array[Node2D] = []
+	if _player == null or not is_instance_valid(_player) or not bool(_player.get("alive")):
+		return active
+	var managers: Array = []
+	if not _enemy_missile_managers.is_empty():
+		managers = _enemy_missile_managers
+	elif _enemy_missiles != null:
+		managers = [_enemy_missiles]
+	for manager in managers:
+		if manager == null or not is_instance_valid(manager) or not manager.has_method("get_active_radar_threats"):
+			continue
+		var threats: Array = manager.call("get_active_radar_threats")
+		for raw_missile in threats:
+			var missile := raw_missile as Node2D
+			if missile == null or not is_instance_valid(missile):
+				continue
+			if (missile.global_position - _player.global_position).is_zero_approx():
+				continue
+			active.append(missile)
+	return active

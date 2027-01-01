@@ -19,14 +19,14 @@ const LEVEL_TRACKED := 2
 const LEVEL_CURSOR := 3
 const LEVEL_LOCKED := 4
 
-const TRACK_SECONDS := 2.0
-const DROP_SECONDS := 3.0
+const DEFAULT_TRACK_SECONDS := 2.0
+const DEFAULT_DROP_SECONDS := 3.0
 const TOLERANCE_SECONDS := 1.0
 const GHOST_SECONDS := 5.0
 
 const DV_REQ_START_KM := 1.0
-const DV_REQ_MIN_KMH := 20.0
-const DV_REQ_MAX_KMH := 300.0
+const DEFAULT_DV_REQ_MIN_KMH := 20.0
+const DEFAULT_DV_REQ_MAX_KMH := 300.0
 const DV_REQ_CURVE_POWER := 3.0
 const CHAFF_WINDOW_HALF_ANGLE_DEG := 7.5
 const EPSILON := 0.000001
@@ -93,7 +93,8 @@ func set_targets(targets: Array) -> void:
 			"became_tracked_at": -1.0,
 			"margin": -1.0,
 			"delta_v": 0.0,
-			"required_dv": DV_REQ_MIN_KMH,
+			"required_dv": _required_dv_min_kmh(),
+			"rcs_quality": 1.0,
 			"chaff_factor": 1.0,
 			"distance_km": 0.0,
 			"bearing_rad": 0.0,
@@ -241,6 +242,30 @@ func get_search_half_angle_rad() -> float:
 	return deg_to_rad(float(_radar.get("search_half_angle_deg")))
 
 
+func _required_dv_min_kmh() -> float:
+	if _radar == null:
+		return DEFAULT_DV_REQ_MIN_KMH
+	return maxf(float(_radar.get("required_dv_min_kmh")), 0.0)
+
+
+func _required_dv_max_kmh() -> float:
+	if _radar == null:
+		return DEFAULT_DV_REQ_MAX_KMH
+	return maxf(float(_radar.get("required_dv_max_kmh")), _required_dv_min_kmh())
+
+
+func _track_seconds() -> float:
+	if _radar == null:
+		return DEFAULT_TRACK_SECONDS
+	return maxf(float(_radar.get("track_seconds")), 0.001)
+
+
+func _drop_seconds() -> float:
+	if _radar == null:
+		return DEFAULT_DROP_SECONDS
+	return maxf(float(_radar.get("drop_seconds")), 0.001)
+
+
 func _physics_process(delta: float) -> void:
 	if _player == null or _radar == null or not is_instance_valid(_player):
 		return
@@ -326,20 +351,27 @@ func _update_entry(entry: Dictionary, delta: float) -> void:
 	var search_range_km := maxf(float(_radar.get("search_range_km")), 1.0)
 	var span := maxf(search_range_km - DV_REQ_START_KM, 0.0001)
 	var x := clampf((distance_km - DV_REQ_START_KM) / span, 0.0, 1.0)
-	var required_base := DV_REQ_MIN_KMH + (DV_REQ_MAX_KMH - DV_REQ_MIN_KMH) * pow(x, DV_REQ_CURVE_POWER)
+	var required_min := _required_dv_min_kmh()
+	var required_max := _required_dv_max_kmh()
+	var required_base := required_min + (required_max - required_min) * pow(x, DV_REQ_CURVE_POWER)
 	var chaff_factor := 1.0
 	if _chaff != null and is_instance_valid(_chaff) and _chaff.has_method("get_target_chaff_factor"):
 		chaff_factor = clampf(float(_chaff.call("get_target_chaff_factor", _player.global_position, target_position)), 0.0001, 1.0)
-	var required := required_base / chaff_factor
+	var rcs_quality := 1.0
+	var raw_rcs = target.get("rcs")
+	if raw_rcs != null:
+		rcs_quality = clampf(float(raw_rcs), 0.05, 5.0)
+	var required := required_base / (chaff_factor * rcs_quality)
 	var margin := delta_v - required
 	entry["chaff_factor"] = chaff_factor
+	entry["rcs_quality"] = rcs_quality
 	entry["required_dv"] = required
 	entry["margin"] = margin
 
 	if not bool(entry["tracked"]):
 		if margin >= -EPSILON:
 			entry["upgrade_timer"] = float(entry["upgrade_timer"]) + delta
-			if float(entry["upgrade_timer"]) >= TRACK_SECONDS - EPSILON:
+			if float(entry["upgrade_timer"]) >= _track_seconds() - EPSILON:
 				entry["tracked"] = true
 				entry["upgrade_timer"] = 0.0
 				entry["low_timer"] = 0.0
@@ -349,7 +381,7 @@ func _update_entry(entry: Dictionary, delta: float) -> void:
 	else:
 		if margin < -EPSILON:
 			entry["low_timer"] = float(entry["low_timer"]) + delta
-			if float(entry["low_timer"]) >= DROP_SECONDS - EPSILON:
+			if float(entry["low_timer"]) >= _drop_seconds() - EPSILON:
 				_drop_tracking(entry)
 		else:
 			entry["low_timer"] = 0.0
@@ -558,6 +590,7 @@ func get_snapshots() -> Array[Dictionary]:
 			"margin": float(entry["margin"]),
 			"delta_v": float(entry["delta_v"]),
 			"required_dv": float(entry["required_dv"]),
+			"rcs_quality": float(entry.get("rcs_quality", 1.0)),
 			"chaff_factor": float(entry["chaff_factor"]),
 			"target_name": _model_name(target),
 			"serial": int(entry["serial"]),
@@ -584,6 +617,7 @@ func get_snapshots() -> Array[Dictionary]:
 			"margin": 0.0,
 			"delta_v": 0.0,
 			"required_dv": 0.0,
+			"rcs_quality": 1.0,
 			"chaff_factor": 1.0,
 			"target_name": str(ghost.get("target_name", "")),
 			"serial": int(ghost["serial"]),

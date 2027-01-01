@@ -2,9 +2,9 @@ extends Node2D
 
 ## Client-side visual/threat proxy for one host-authoritative missile.
 
-const TEX_BOOST := preload("res://assets/sprites/missile_boost.png")
-const TEX_GLIDE := preload("res://assets/sprites/missile_glide.png")
-const MISSILE_WORLD_VISUAL_SCALE := 0.6
+const TEX_BOOST := preload("res://assets/sprites/aim_120d_boost.png")
+const TEX_GLIDE := preload("res://assets/sprites/aim_120d_glide.png")
+const MISSILE_WORLD_VISUAL_SCALE := 0.09
 
 var owner_side: String = "host"
 var powered: bool = true

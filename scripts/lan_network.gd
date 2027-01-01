@@ -390,6 +390,7 @@ func _prepare_local_selection(local_aircraft_id: String, remote_aircraft_id: Str
 	GameConfig.ai_vs_ai_mode = false
 	GameConfig.radar_test_mode = false
 	GameConfig.new_mechanics_classic_mode = false
+	GameConfig.five_v_five_mode = false
 	GameConfig.selected_player_aircraft_id = local_aircraft_id
 	GameConfig.selected_ai_aircraft_id = remote_aircraft_id
 	GameConfig.selected_player_aircraft_official = true
@@ -448,11 +449,15 @@ func _finish_lan_rematch_reload() -> void:
 func send_battle_input(payload: Dictionary) -> void:
 	if role != Role.CLIENT or phase != Phase.MATCH:
 		return
+	if not _has_network_peer():
+		return
 	_rpc_client_battle_input.rpc_id(1, payload)
 
 
 func send_battle_action(action: String) -> void:
 	if role != Role.CLIENT or phase != Phase.MATCH:
+		return
+	if not _has_network_peer():
 		return
 	if not action in ["switch_weapon", "chaff", "reload"]:
 		return
@@ -468,7 +473,16 @@ func take_remote_actions() -> Array:
 func broadcast_battle_snapshot(snapshot: Dictionary) -> void:
 	if role != Role.HOST or phase != Phase.MATCH or joined_peer_id == 0:
 		return
+	if not _has_network_peer():
+		return
 	_rpc_battle_snapshot.rpc_id(joined_peer_id, snapshot)
+
+
+func _has_network_peer() -> bool:
+	# OfflineMultiplayerPeer is the default in tests/headless setup. A real
+	# host/client always has an ENetMultiplayerPeer by the time a match starts.
+	var peer := multiplayer.multiplayer_peer
+	return peer != null and not (peer is OfflineMultiplayerPeer)
 
 
 func _handshake_error(protocol: int, game_version: String, config_hash: String) -> String:

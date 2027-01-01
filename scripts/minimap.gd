@@ -22,6 +22,10 @@ var _player: Node2D
 var _radar: Node2D
 var _tracker: Node
 var _missile_manager: Node
+## 5v5: friendly aircraft come directly from the team roster (not radar) and
+## are drawn as small hollow diamonds. All blue missile managers feed stars.
+var _friendly_units: Array = []
+var _friendly_missile_managers: Array = []
 var _marker_scale: float = 1.0
 ## Radar test mode uses the new multi-target radar instead of the legacy
 ## single-target tracker marker. Null in every formal mode (old behavior kept).
@@ -64,6 +68,16 @@ func set_graded_radar(radar_system: Node) -> void:
 	queue_redraw()
 
 
+func set_friendly_units(units: Array) -> void:
+	_friendly_units = units.duplicate()
+	queue_redraw()
+
+
+func set_friendly_missile_managers(managers: Array) -> void:
+	_friendly_missile_managers = managers.duplicate()
+	queue_redraw()
+
+
 func _draw() -> void:
 	var white := GamePalette.WHITE
 	draw_rect(Rect2(Vector2.ZERO, size), GamePalette.BLACK)
@@ -78,9 +92,12 @@ func _draw() -> void:
 			_draw_graded_targets(inner)
 		elif _tracker != null:
 			_draw_enemy_marker(inner, white)
+		if not _friendly_units.is_empty():
+			_draw_friendly_units(inner, white)
 		if _missile_manager != null:
 			_draw_friendly_missiles(inner)
-		_draw_player_triangle(inner, white)
+		if bool(_player.get("alive")):
+			_draw_player_triangle(inner, white)
 
 	# Border is drawn last so it stays clean above anything clipped at the edge.
 	draw_rect(Rect2(0.0, 0.0, size.x, border), white)
@@ -164,11 +181,41 @@ func _draw_enemy_marker(inner: Rect2, white: Color) -> void:
 
 
 func _draw_friendly_missiles(inner: Rect2) -> void:
-	var missiles: Array = _missile_manager.call("get_alive_missiles")
-	for missile in missiles:
-		if not is_instance_valid(missile):
+	var managers: Array = []
+	if not _friendly_missile_managers.is_empty():
+		managers = _friendly_missile_managers
+	elif _missile_manager != null:
+		managers = [_missile_manager]
+	var seen: Dictionary = {}
+	for manager in managers:
+		if manager == null or not is_instance_valid(manager) or not manager.has_method("get_alive_missiles"):
 			continue
-		_draw_missile_star(_world_to_minimap(missile.global_position, inner), GamePalette.WHITE)
+		var missiles: Array = manager.call("get_alive_missiles")
+		for missile in missiles:
+			if not is_instance_valid(missile):
+				continue
+			var id := int(missile.get_instance_id())
+			if seen.has(id):
+				continue
+			seen[id] = true
+			_draw_missile_star(_world_to_minimap(missile.global_position, inner), GamePalette.WHITE)
+
+
+func _draw_friendly_units(inner: Rect2, white: Color) -> void:
+	var radius := 8.0 * _marker_scale
+	for raw_unit in _friendly_units:
+		var unit := raw_unit as Node2D
+		if unit == null or not is_instance_valid(unit) or unit == _player or not bool(unit.get("alive")):
+			continue
+		var center := _world_to_minimap(unit.global_position, inner)
+		var points := PackedVector2Array([
+			center + Vector2(0.0, -radius),
+			center + Vector2(radius, 0.0),
+			center + Vector2(0.0, radius),
+			center + Vector2(-radius, 0.0),
+			center + Vector2(0.0, -radius),
+		])
+		draw_polyline(points, white, 2.0 * _marker_scale, false)
 
 
 func _draw_missile_star(center: Vector2, color: Color) -> void:

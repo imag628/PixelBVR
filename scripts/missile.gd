@@ -15,8 +15,8 @@ signal finished(hit_target: bool)
 
 enum Mode { DATALINK, STRAIGHT_SEARCH, INERTIAL_SEARCH, ACTIVE_TRACK, INERTIAL_NO_SEARCH }
 
-const TEX_BOOST := preload("res://assets/sprites/missile_boost.png")
-const TEX_GLIDE := preload("res://assets/sprites/missile_glide.png")
+const TEX_BOOST := preload("res://assets/sprites/aim_120d_boost.png")
+const TEX_GLIDE := preload("res://assets/sprites/aim_120d_glide.png")
 const GRAVITY_MPS2 := 9.80665
 const KMH_TO_WORLD_PX_S := GameUnits.PIXELS_PER_KM / 3600.0
 
@@ -26,26 +26,33 @@ const SEEKER_ANGLE_EPSILON_RAD := 0.0001
 ## (3) and seeker geometric tolerance (1s) are global rules in GameConfig;
 ## per-missile required_dv endpoints are the actual gate values at q=1/no chaff,
 ## loaded by apply_config(). Quality roll and chaff then scale that gate.
-const TRAIL_TAIL_OFFSET_LOCAL := Vector2(0.0, 12.0)
-## Fixed world-space missile art scale. This bakes the former screen-constant
-## 0.6x visual at the reference camera zoom (3.306666667) into world space:
-## the current look is unchanged, while future cameras/zooms now scale it
-## naturally. Do not read Camera2D zoom here.
-const MISSILE_WORLD_VISUAL_SCALE := 0.6
+## Default texture-space tail anchor for the unified 100x132 HD missile art.
+const TRAIL_TAIL_OFFSET_LOCAL := Vector2(0.0, 58.0)
+## Default world-space scale for the unified 100x132 (4x) missile art.
+## All missiles now use the same displayed-size standard (0.09); per-missile
+## config["visual"]["world_scale"] can still override it. Do not read camera
+## zoom here: camera zoom scales the world naturally.
+const MISSILE_WORLD_VISUAL_SCALE := 0.09
 
 # Per-missile values (defaults equal the current aim_120d JSON; loaded by
 # apply_config() before setup()). None of these are shared global rules.
 var boost_texture: Texture2D = TEX_BOOST
 var glide_texture: Texture2D = TEX_GLIDE
+## Optional per-missile visual settings loaded from config["visual"].
+## Defaults are the unified 4x HD standard: world scale 0.09 and a 58px
+## texture-space tail anchor on the 100x132 canvas. The retired 1x sprites
+## used 0.6 / 12px and are no longer present.
+var visual_world_scale: float = MISSILE_WORLD_VISUAL_SCALE
+var trail_tail_offset_px: float = TRAIL_TAIL_OFFSET_LOCAL.y
 var power_seconds: float = 6.0
-var boost_acceleration_kmh_s: float = 519.86038542
-var drag_coeff: float = 2.5672117798516493e-5
+var boost_acceleration_kmh_s: float = 600.0
+var drag_coeff: float = 1.8e-5
 var turn_deadtime_seconds: float = 4.0
 var turn_g_deadtime: float = 5.0
 var turn_g_normal: float = 20.0
 var turn_rate_cap_deg_s: float = 60.0
 var lift_corner_speed_kmh: float = 674.3
-var turn_drag_c: float = 1.0
+var turn_drag_c: float = 3.0
 var seeker_search_half_angle_deg: float = 15.0
 var seeker_track_half_angle_deg: float = 45.0
 var seeker_range_km: float = 12.0
@@ -71,6 +78,16 @@ var quality_roll: float = 1.0
 var _player: Node2D
 var _tracker: Node
 var _target: Node2D
+## 5v5 team ownership. Empty in legacy 1v1. Friendly-fire is disabled at the
+## seeker and proximity-fuse layers as well as at the launch managers.
+var _team_id: String = ""
+var _launcher_unit_id: String = ""
+var _launcher_aircraft_id: String = ""
+## Set only when acquisition happened in autonomous search (blind launch or
+## datalink-loss inertial search). Such a target bypasses IFF for the rest of
+## this missile's track and proximity-fuse target hit; other friendlies stay
+## protected. A purely radar/datalink-bound missile keeps the normal team filter.
+var _autonomous_target: bool = false
 var _chaff_field: Node
 var _visual: Sprite2D
 ## Full-range proximity fuse (multi-target/new radar rule): every live aircraft
@@ -115,7 +132,7 @@ func _ready() -> void:
 	_visual = Sprite2D.new()
 	_visual.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_visual.texture = boost_texture
-	_visual.scale = Vector2.ONE * MISSILE_WORLD_VISUAL_SCALE
+	_visual.scale = Vector2.ONE * visual_world_scale
 	add_child(_visual)
 
 
@@ -135,6 +152,8 @@ func apply_config(config: Dictionary) -> void:
 		var loaded_glide := load(glide_path) as Texture2D
 		if loaded_glide != null:
 			glide_texture = loaded_glide
+	visual_world_scale = maxf(float(visual.get("world_scale", visual_world_scale)), 0.001)
+	trail_tail_offset_px = float(visual.get("tail_offset_px", trail_tail_offset_px))
 	_trail_rate = float(visual.get("trail_rate", _trail_rate))
 	var propulsion: Dictionary = config.get("propulsion", {})
 	power_seconds = maxf(float(propulsion.get("power_seconds", power_seconds)), 0.001)
@@ -163,12 +182,19 @@ func apply_config(config: Dictionary) -> void:
 	proximity_fuse_enabled = bool(warhead.get("proximity_fuse_enabled", proximity_fuse_enabled))
 	if _visual != null:
 		_visual.texture = boost_texture
+		_visual.scale = Vector2.ONE * visual_world_scale
 
 
 func setup(player_node: Node2D, tracker_node: Node, target_node: Node2D, particle_field: Node = null, trail_rate: float = 25.0, chaff_field: Node = null) -> void:
 	_player = player_node
 	_tracker = tracker_node
+	_team_id = str(player_node.get("team_id"))
+	_launcher_unit_id = str(player_node.get("unit_id"))
+	_launcher_aircraft_id = str(player_node.get("aircraft_id"))
+	_autonomous_target = false
 	_target = target_node
+	if _target != null and not _team_id.is_empty() and str(_target.get("team_id")) == _team_id:
+		_target = null
 	_chaff_field = chaff_field
 	_particle_field = particle_field
 	_trail_rate = trail_rate
@@ -250,8 +276,9 @@ func _emit_boost_trail(delta: float) -> void:
 		_trail_accumulator = 0.0
 		return
 	_trail_accumulator += delta * _trail_rate
-	# The tail anchor scales with the visual so it stays at the visible nozzle.
-	var emission_center: Vector2 = to_global(TRAIL_TAIL_OFFSET_LOCAL * _visual.scale.y)
+	# Per-missile texture-space tail anchor scales with the visual so it stays
+	# at the visible nozzle for both 1x and 4x HD canvases.
+	var emission_center: Vector2 = to_global(Vector2(0.0, trail_tail_offset_px * _visual.scale.y))
 	while _trail_accumulator >= 1.0:
 		_trail_accumulator -= 1.0
 		_particle_field.call("spawn_missile", emission_center)
@@ -355,6 +382,10 @@ func _begin_active_track() -> void:
 
 func _begin_inertial_search(base_position: Vector2, velocity_kmh: Vector2) -> void:
 	mode = Mode.INERTIAL_SEARCH
+	# Autonomous search is no longer bound to the original datalink target.
+	# Clearing it lets the seeker consider every aircraft in the world.
+	_target = null
+	_autonomous_target = false
 	_inertial_base = base_position
 	_inertial_velocity_kmh = velocity_kmh
 	_inertial_age = 0.0
@@ -386,6 +417,15 @@ func _target_in_seeker_envelope(half_angle_deg: float) -> bool:
 func _candidate_in_seeker_envelope(candidate: Node2D, half_angle_deg: float) -> bool:
 	if candidate == null or not is_instance_valid(candidate) or not bool(candidate.get("alive")):
 		return false
+	# A seeker never immediately acquires its own launch aircraft.
+	if candidate == _player:
+		return false
+	# Autonomous search has no IFF at all. Once it has acquired a target that
+	# way, that target remains trackable even if it is a friend; radar/datalink
+	# launched missiles without an autonomous acquisition still filter friends.
+	var ignores_iff := _in_autonomous_search() or (mode == Mode.ACTIVE_TRACK and _autonomous_target)
+	if not ignores_iff and not _team_id.is_empty() and str(candidate.get("team_id")) == _team_id:
+		return false
 	var to_target: Vector2 = candidate.global_position - global_position
 	var distance := to_target.length()
 	if distance > GameUnits.km_to_world_pixels(seeker_range_km):
@@ -402,12 +442,14 @@ func _candidate_in_seeker_envelope(candidate: Node2D, half_angle_deg: float) -> 
 func _try_acquire_target() -> bool:
 	if _target != null:
 		if _target_is_alive() and _target_in_seeker_envelope(seeker_search_half_angle_deg):
+			_autonomous_target = _in_autonomous_search() or _autonomous_target
 			_begin_active_track()
 			return true
 		return false
 	for candidate in _seeker_candidates():
 		if _candidate_in_seeker_envelope(candidate, seeker_search_half_angle_deg):
 			_target = candidate
+			_autonomous_target = _in_autonomous_search()
 			_prev_target_position = candidate.global_position
 			_begin_active_track()
 			return true
@@ -415,9 +457,28 @@ func _try_acquire_target() -> bool:
 
 
 func _seeker_candidates() -> Array:
+	# During autonomous search the missile has no datalink target list and no
+	# IFF: every live aircraft in the world (except its launcher, rejected by
+	# the envelope test) is a seeker candidate, friend or foe.
+	if _in_autonomous_search() and _player != null and is_instance_valid(_player):
+		var autonomous_candidates: Array = []
+		var world := _player.get_parent()
+		if world != null:
+			for child in world.get_children():
+				var aircraft := child as Node2D
+				if aircraft == null or aircraft == _player or not is_instance_valid(aircraft):
+					continue
+				if not aircraft.has_method("take_hit") or not aircraft.has_method("get_velocity_vector_kmh"):
+					continue
+				autonomous_candidates.append(aircraft)
+		return autonomous_candidates
 	if _tracker == null or not is_instance_valid(_tracker) or not _tracker.has_method("get_seeker_targets"):
 		return []
 	return _tracker.call("get_seeker_targets")
+
+
+func _in_autonomous_search() -> bool:
+	return mode == Mode.STRAIGHT_SEARCH or mode == Mode.INERTIAL_SEARCH
 
 
 ## Legacy TargetTracker: `state == 1` plus get_lock_estimate().
@@ -625,6 +686,11 @@ func _check_full_range_fuse(previous_position: Vector2) -> bool:
 			continue
 		if not bool(aircraft.get("alive")):
 			continue
+		var same_team := not _team_id.is_empty() and str(aircraft.get("team_id")) == _team_id
+		# Autonomous acquisition treats its chosen target as valid regardless
+		# of IFF; other same-team aircraft remain protected by the normal rule.
+		if same_team and not (_autonomous_target and aircraft == _target):
+			continue
 		var id := int(aircraft.get_instance_id())
 		var prev_pos: Vector2 = _aircraft_prev_positions.get(id, aircraft.global_position)
 		if aircraft == launcher and not launcher_was_armed:
@@ -640,7 +706,10 @@ func _check_full_range_fuse(previous_position: Vector2) -> bool:
 		return false
 	for aircraft in hits:
 		if is_instance_valid(aircraft) and bool(aircraft.get("alive")) and aircraft.has_method("take_hit"):
-			aircraft.call("take_hit")
+			if _launcher_unit_id.is_empty():
+				aircraft.call("take_hit")
+			else:
+				aircraft.call("take_hit", _launcher_unit_id, _launcher_aircraft_id)
 	return true
 
 

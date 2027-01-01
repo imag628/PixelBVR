@@ -76,7 +76,8 @@ func _run() -> void:
 				all_bearings_ok = false
 	_check(all_breathing, "before enemy level-4 locks all three rings breathe (not steady)")
 	_check(all_bearings_ok, "each ring points at its own enemy radar's actual world bearing")
-	_check(not rwr.has_method("lock_tone_peak") or not rwr.has_signal("lock_tone_peak"), "new RWR does not wire the old breathing-peak sound yet")
+	var battle_audio := scene.get_node_or_null("BattleAudio")
+	_check(rwr.has_signal("lock_tone_peak") and battle_audio != null and rwr.is_connected("lock_tone_peak", Callable(battle_audio, "_on_lock_tone_peak")), "new RWR emits the old lock_tone_peak and BattleAudio plays it through the legacy radar-lock warning pool")
 	await _frames(30)
 	var later_breath := float(rwr.call("get_breath_alpha"))
 	_check(absf(later_breath - initial_breath) > 0.15, "breathing brightness changes over time (0.5 s phase step)")

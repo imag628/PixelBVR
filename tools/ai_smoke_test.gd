@@ -14,6 +14,12 @@ func _init() -> void:
 
 
 func _new_scene() -> Control:
+	# This is the legacy single-target AI regression; keep it on the explicit
+	# rollback path now that formal Classic 1v1 defaults to the new radar/AI.
+	GameConfig.new_mechanics_classic_mode = false
+	GameConfig.radar_test_mode = false
+	GameConfig.ai_vs_ai_mode = false
+	GameConfig.five_v_five_mode = false
 	var scene: Control = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(scene)
 	for i in range(3):

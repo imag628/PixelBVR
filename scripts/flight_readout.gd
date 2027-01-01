@@ -11,6 +11,9 @@ extends Control
 ## ChaffField. The ChaffField stores P1 as "player" and P2 as "ai".
 @export var chaff_owner: String = "player"
 @export var pixel_scale: float = 5.0
+## Replace KM/H with the Mach number from this fraction of the global
+## supersonic reference speed (1250 km/h = Mach 1.0).
+const MACH_DISPLAY_THRESHOLD := 0.9
 
 var _player: Node
 var _weapon_state: Node
@@ -69,7 +72,7 @@ func _process(_delta: float) -> void:
 func _draw() -> void:
 	if _player == null:
 		return
-	var speed := roundi(float(_player.get("speed_kmh")))
+	var speed_kmh := float(_player.get("speed_kmh"))
 	var throttle := roundi(float(_player.get("throttle_percent")))
 	var afterburner := bool(_player.get("afterburner"))
 	var missile := int(_player.get("missile_count"))
@@ -79,30 +82,23 @@ func _draw() -> void:
 	# the field therefore shifts when the value gains a digit.
 	# At full afterburner the white THR label stays, and only the numeric field
 	# is replaced by a red "AB".
-	var speed_line := Loc.t("SPD %s KM/H", [_pad_with_blanks(speed, 4)])
+	var speed_line := _format_speed_text(speed_kmh)
 	var lines: Array = []
 	lines.append(speed_line)
-	if afterburner:
-		# THR and its value sit one column further right than the previous
-		# layout: AB starts at column 6, aligned with the speed tens/units.
-		lines.append([[Loc.t("THR   "), GamePalette.WHITE], [Loc.t("AB"), GamePalette.DARK_RED]])
-	else:
+	if not afterburner:
 		lines.append(Loc.t("THR  %s", [_pad_with_blanks(throttle, 3)]))
 	var line_pitch := pixel_scale * (9.0 if Loc.is_zh() else 8.0)
 	var y := 0.0
-	for line in lines:
+	for line_index in range(lines.size()):
+		var line: String = lines[line_index]
 		# SPD/THR labels start one cell in, aligning with MSL/GUN labels after
 		# the weapon-selection marker column.
 		var label_x := UiFont.text_width("> ", pixel_scale)
-		if line is Array:
-			# Mixed-colour line: draw each span while preserving fixed columns.
-			var x := label_x
-			for span in line:
-				_draw_text(span[0], Vector2(x, y), span[1])
-				x += UiFont.text_width(str(span[0]), pixel_scale)
-		else:
-			_draw_text(line, Vector2(label_x, y), GamePalette.WHITE)
+		_draw_text(line, Vector2(label_x, y), GamePalette.WHITE)
 		y += line_pitch
+		if line_index == 0 and afterburner:
+			_draw_afterburner_row(y)
+			y += line_pitch
 	# The arrow marks the selected weapon. GUN keeps its label during reload:
 	# it displays the remaining seconds and blinks on/off every 0.25 s. There is
 	# deliberately no TEMP column in this left status readout.
@@ -142,6 +138,42 @@ func _format_gun_ammo_text(ammo: int) -> String:
 	# Keep the three-digit ammo slot right-aligned: 100 stays put, while 99/0
 	# shift right to share the same value-column right edge as MSL/CHF.
 	return Loc.t("GUN  %3d", [maxi(ammo, 0)])
+
+
+func _format_speed_text(speed_kmh: float) -> String:
+	# The game's Mach 1 reference is the same global critical speed used by the
+	# wave-drag model. Below 0.9 Mach the line stays exactly as before; from
+	# that point a parenthesized Mach number replaces the KM/H unit.
+	var mach := speed_kmh / GameConfig.SUPERSONIC_DRAG_START_KMH
+	if mach >= MACH_DISPLAY_THRESHOLD:
+		return Loc.t("SPD %s (M%.2f)", [_pad_with_blanks(roundi(speed_kmh), 4), mach])
+	return Loc.t("SPD %s KM/H", [_pad_with_blanks(roundi(speed_kmh), 4)])
+
+
+## Afterburner uses the same right edge as the English AB column. The Chinese
+## "加力" is wider than "AB", so right-aligning it shifts it left and lines its
+## right edge up with the GUN/CHF values below while "油门" stays put.
+func _afterburner_layout() -> Dictionary:
+	var label_x := UiFont.text_width("> ", pixel_scale)
+	var prefix := Loc.t("THR   ")
+	var ab := Loc.t("AB")
+	# Measure the English "AB" without translation so the target right edge is
+	# identical in both languages (x=300 at the default 6x HUD scale).
+	var reference_ab_width := UiFont.font().get_string_size("AB", HORIZONTAL_ALIGNMENT_LEFT, -1, UiFont.pixel_size(pixel_scale)).x
+	var right_x := label_x + UiFont.text_width(prefix, pixel_scale) + reference_ab_width
+	return {
+		"prefix": prefix,
+		"prefix_x": label_x,
+		"ab": ab,
+		"ab_x": right_x - UiFont.text_width(ab, pixel_scale),
+		"right_x": right_x,
+	}
+
+
+func _draw_afterburner_row(y: float) -> void:
+	var layout := _afterburner_layout()
+	_draw_text(str(layout["prefix"]), Vector2(float(layout["prefix_x"]), y), GamePalette.WHITE)
+	_draw_text(str(layout["ab"]), Vector2(float(layout["ab_x"]), y), GamePalette.DARK_RED)
 
 
 func _draw_weapon_row(y: float, selected: bool, text: String, show_text: bool) -> void:
